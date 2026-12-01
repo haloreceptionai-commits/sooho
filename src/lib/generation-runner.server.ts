@@ -236,7 +236,8 @@ export async function advanceGeneration(db: Client, job: Job, owner: string, fen
     let rendered: { id: string; status: string };
     if (documentary) {
       const cutouts: string[] = [];
-      for (const c of docCast) {
+      for (const [n, c] of docCast.entries()) {
+        await up({ progress: 70, detail: `Painting the cast · ${n + 1}/${docCast.length}` });
         const prompts = cutoutPrompts(c, era, input.style);
         cutouts.push(await step(`documentary/cutout/${c.id}`, JSON.stringify(prompts), async () => {
           const take = await paintCutoutOperation({ data: { prompts, deployment: settings.imageDeployment } });
@@ -245,6 +246,7 @@ export async function advanceGeneration(db: Client, job: Job, owner: string, fen
       }
       const ai = [];
       for (let i = 0; i < plan.scenes.length; i += 32) {
+        await up({ progress: 71, detail: `Planning maps and cards · ${Math.min(i + 32, plan.scenes.length)}/${plan.scenes.length} scenes` });
         const scenes = plan.scenes.slice(i, i + 32).map((sc, n) => ({ index: i + n, text: sc.narration }));
         ai.push(...await step(`documentary/visuals/${i}`, JSON.stringify(scenes), () => planVisualsOperation({ data: { scenes, topic: input.topic, sources: plan.documentary?.sources ?? [], deployment: settings.scriptDeployment } })));
       }
