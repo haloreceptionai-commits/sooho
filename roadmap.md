@@ -73,3 +73,4 @@
 - [x] Dec 1: "Axe Murders" Short reached the render stage in the background
 - [x] Dec 1: AI Image Video Shorts model (Adam voice, ~0.75 painted 9:16 pictures/s, moody ink comic look, push-in + captions), Create page option and daily automation "Short video model" choice. Assembler redeployed.
 - [ ] Dec 1: AI Image Video first real test Short (40 s) — waits on publishing and the owner's OK to spend on one test
+- [x] Dec 1: AI Image Video pictures paint several at once (40 s Short took ~35 min painting one by one); every picture stays saved the moment it is made

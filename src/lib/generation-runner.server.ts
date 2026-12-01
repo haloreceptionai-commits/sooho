@@ -90,6 +90,13 @@ export async function advanceGeneration(db: Client, job: Job, owner: string, fen
     if (error) throw Error('Paid asset could not be saved; reconciliation is required');
     return path;
   }
+  const savedAsset = async (key: string) => {
+    const path = generationPath(job.user_id, job.video_id, job.id, key);
+    const dir = path.slice(0, path.lastIndexOf('/')), name = path.slice(dir.length + 1);
+    const { data, error } = await db.storage.from('videos').list(dir, { search: name, limit: 10 });
+    if (error) throw Error('Could not check saved pictures');
+    return data?.some(o => o.name === name) ? path : null;
+  };
   const readAsset = async (path: string) => {
     const { data: file, error } = await db.storage.from('videos').download(path);
     if (error || !file) throw Error('Saved media is unavailable');
@@ -152,7 +159,7 @@ export async function advanceGeneration(db: Client, job: Job, owner: string, fen
     await up({ hostedRender: rendered, stage: 'render', progress: 72, detail: 'Daily Advanced render · safe to close your browser' });
   } else if (isAiImageEngine(input.engine)) {
     if (input.format !== 'short') throw Error('AI Image Video makes Shorts only');
-    const cp = await backgroundAiImage(script, input, settings, { step, asset, read: readAsset, up });
+    const cp = await backgroundAiImage(script, input, settings, { step, asset, read: readAsset, saved: savedAsset, up });
     await up({ assemblyCheckpoint: cp, progress: 70 });
     const rendered = await step('handoff', JSON.stringify(cp), () => submitHostedRenderOperation({ data: renderRequest.parse({ videoId: job.video_id, checkpoint: cp, clips: [], captions: true, sfx: settings.soundEffects, look: 'ai-image' }), context }));
     await up({ hostedRender: rendered, stage: 'render', progress: 72, detail: 'AI Image Video assembly · safe to close your browser' });

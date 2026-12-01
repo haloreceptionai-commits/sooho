@@ -9,10 +9,31 @@ export interface AiImageAPI {
   step<T>(key: string, identity: string, fn: () => Promise<T>): Promise<T>;
   asset(key: string, base64: string, mime: string): Promise<string>;
   read(path: string): Promise<string>;
+  /** Path of an asset already saved under this job, or null; lets a cut-off batch reuse every finished picture. */
+  saved(key: string): Promise<string | null>;
   up(patch: Record<string, unknown>): Promise<void>;
 }
 
 const BOARD_BATCH = 40;
+/** Pictures painted at the same time; each request stays well under the ~100 s gateway limit. */
+export const PAINT_BATCH = 5;
+const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+/** Rate-limit refusals are not charged, so they are retried; any other failure surfaces. */
+async function paintWithBackoff<T>(fn: () => Promise<T>): Promise<T> {
+  for (let attempt = 0; ; attempt++) {
+    try { return await fn(); } catch (e) {
+      if (attempt >= 2 || !/^\[429\]/.test(String((e as Error)?.message ?? e))) throw e;
+      await sleep(8000 * 2 ** attempt);
+    }
+  }
+}
+/** Runs every job to the end (so finished pictures are all saved) before reporting the first failure. */
+async function settleAll<T>(jobs: Promise<T>[]): Promise<T[]> {
+  const out = await Promise.allSettled(jobs);
+  const bad = out.find(r => r.status === 'rejected');
+  if (bad) throw (bad as PromiseRejectedResult).reason;
+  return out.map(r => (r as PromiseFulfilledResult<T>).value);
+}
 
 /** AI Image Video: Adam narration, word-timed comic pictures in one locked house style, every paid step checkpointed. */
 export async function backgroundAiImage(script: ScriptCheckpoint, input: { topic: string; durationSec: number }, settings: Settings, api: AiImageAPI): Promise<SeedanceCheckpoint> {
@@ -52,29 +73,50 @@ export async function backgroundAiImage(script: ScriptCheckpoint, input: { topic
   const quality = settings.imageQuality === 'high' ? 'high' : 'medium';
   const images: string[] = [];
   let repaints = 0, matched = 0, checked = 0;
-  for (let i = 0; i < beats.length; i++) {
-    const beat = beats[i]!, shot = shots.get(i) ?? { visual: beat.image_prompt, cast: [] };
+  const specs = beats.map((beat, i) => {
+    const shot = shots.get(i) ?? { visual: beat.image_prompt, cast: [] };
     const who = cast.filter(c => shot.cast.includes(c.name)).map(c => `${c.name}: ${c.look}`).join('; ');
     const prompt = `${shot.visual} The narrator is saying: "${beat.narration}". Vertical 9:16 composition with the main subject in the middle band, nothing important at the very top or bottom edge.`;
-    const paint = (extra: string) => generateImageOperation({ data: { prompt: `${prompt}${extra}`.slice(0, 3000), aspect: 'portrait', deployment: settings.imageDeployment, quality, style: AI_IMAGE_STYLE, cast: who, ...(who && sheet ? { reference: sheet } : {}) } });
-    let path = await api.step(`image/${i}`, JSON.stringify({ prompt, who }), async () => {
-      await api.up({ stage: 'images', progress: 20 + Math.round(i / beats.length * 48), detail: `Painting pictures · ${i + 1}/${beats.length}` });
-      const take = await paint('');
-      if (!take.image) throw Error(`Picture ${i + 1} was blocked; no silent substitution`);
-      return api.asset(`image-${i}.jpg`, take.image, 'image/jpeg');
+    return { i, who, prompt };
+  });
+  const paint = (s: { prompt: string; who: string }, extra: string) => paintWithBackoff(() => generateImageOperation({ data: { prompt: `${s.prompt}${extra}`.slice(0, 3000), aspect: 'portrait', deployment: settings.imageDeployment, quality, style: AI_IMAGE_STYLE, cast: s.who, ...(s.who && sheet ? { reference: sheet } : {}) } }));
+  // Each picture is uploaded the moment it is painted; a retried batch reuses saved files instead of paying again.
+  const paintSaved = async (key: string, s: { i: number; prompt: string; who: string }, extra: string) => {
+    const existing = await api.saved(key);
+    if (existing) return existing;
+    const take = await paint(s, extra);
+    if (!take.image) throw Error(`Picture ${s.i + 1} was blocked; no silent substitution`);
+    return api.asset(key, take.image, 'image/jpeg');
+  };
+  for (let b = 0; b < specs.length; b += PAINT_BATCH) {
+    const group = specs.slice(b, b + PAINT_BATCH);
+    const last = b + group.length;
+    const painted = await api.step(`images/${b}`, JSON.stringify(group), async () => {
+      await api.up({ stage: 'images', progress: 20 + Math.round(b / specs.length * 48), detail: `Painting pictures · ${b + 1}-${last}/${specs.length}` });
+      return settleAll(group.map(s => paintSaved(`image-${s.i}.jpg`, s, '')));
     });
-    const verdict = await api.step(`check/${i}`, path, async () => checkAiImageOperation({ image: await api.read(path), sheet: who ? sheet : undefined, cast: who, deployment: settings.scriptDeployment }));
-    if (who && sheet) { checked++; if (verdict.score >= 6) matched++; }
-    if ((verdict.text || verdict.score < 6) && mayRepaint(repaints, false)) {
-      repaints++;
-      const fix = verdict.text ? ` Remove every word, letter and number (found: ${verdict.what}); show it without any text.` : ` Match the reference sheet exactly: ${verdict.issue}`;
-      path = await api.step(`repaint/${i}`, `${path}:${fix}`, async () => {
-        const take = await paint(fix);
-        if (!take.image) throw Error(`Picture ${i + 1} repaint was blocked`);
-        return api.asset(`image-${i}-repaint.jpg`, take.image, 'image/jpeg');
+    const verdicts = await api.step(`checks/${b}`, JSON.stringify(painted), async () => {
+      await api.up({ stage: 'images', progress: 20 + Math.round((b + group.length * 0.7) / specs.length * 48), detail: `Checking pictures · ${b + 1}-${last}/${specs.length}` });
+      return settleAll(group.map(async (s, k) => checkAiImageOperation({ image: await api.read(painted[k]!), sheet: s.who ? sheet : undefined, cast: s.who, deployment: settings.scriptDeployment })));
+    });
+    const fixes: { k: number; fix: string }[] = [];
+    group.forEach((s, k) => {
+      const verdict = verdicts[k]!;
+      if (s.who && sheet) { checked++; if (verdict.score >= 6) matched++; }
+      if ((verdict.text || verdict.score < 6) && mayRepaint(repaints, false)) {
+        repaints++;
+        fixes.push({ k, fix: verdict.text ? ` Remove every word, letter and number (found: ${verdict.what}); show it without any text.` : ` Match the reference sheet exactly: ${verdict.issue}` });
+      }
+    });
+    const final = [...painted];
+    if (fixes.length) {
+      const fixed = await api.step(`repaints/${b}`, JSON.stringify(fixes.map(f => ({ path: painted[f.k], fix: f.fix }))), async () => {
+        await api.up({ stage: 'images', progress: 20 + Math.round((b + group.length * 0.9) / specs.length * 48), detail: `Touching up ${fixes.length} picture${fixes.length > 1 ? 's' : ''} · ${b + 1}-${last}/${specs.length}` });
+        return settleAll(fixes.map(f => paintSaved(`image-${group[f.k]!.i}-repaint.jpg`, group[f.k]!, f.fix)));
       });
+      fixes.forEach((f, n) => { final[f.k] = fixed[n]!; });
     }
-    images.push(path);
+    images.push(...final);
   }
   await api.up({ stage: 'images', progress: 69, detail: 'Pictures ready · sending to assembly…' });
   return {
