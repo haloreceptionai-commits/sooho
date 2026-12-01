@@ -10,11 +10,13 @@ export const automationConfig = z.object({
   shortSeconds: z.number().int().min(15).max(90),
   longSeconds: z.number().int().min(180).max(1200),
   focus: z.string().max(200),
+  /** Which Shorts model daily Shorts use (stored in video_automation.settings.shortEngine). */
+  shortEngine: z.enum(['advanced', 'ai-image']).default('advanced'),
 });
 export type AutomationConfig = z.infer<typeof automationConfig>;
 export const defaultAutomation = {
   enabled: false, formats: ['short'] as ('short' | 'long')[], shortTime: '18:00', longTime: '18:00',
-  shortSeconds: 60, longSeconds: 600, focus: '',
+  shortSeconds: 60, longSeconds: 600, focus: '', shortEngine: 'advanced' as 'advanced' | 'ai-image',
 };
 
 const clock = new Intl.DateTimeFormat('en-GB', { timeZone: AUTOMATION_TIMEZONE, year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
@@ -52,7 +54,11 @@ export function dueAutomationSlots(config: Pick<AutomationConfig, 'enabled' | 'f
   if (!config.enabled) return [];
   return automationSlots(config, now).filter(s => Date.parse(s.generateAt) <= now && now < Date.parse(s.generateAt) + 10 * 60000 && now < Date.parse(s.publishAt));
 }
-export function automationEngine(format: 'short' | 'long') { return format === 'short' ? 'advanced' as const : 'own' as const; }
+export function automationEngine(format: 'short' | 'long', shortEngine: 'advanced' | 'ai-image' = 'advanced') { return format === 'short' ? shortEngine : 'own' as const; }
+/** Reads the saved Shorts model from the automation settings JSON; anything unknown falls back to Advanced Video AI. */
+export function savedShortEngine(settings: unknown): 'advanced' | 'ai-image' {
+  return settings && typeof settings === 'object' && (settings as Record<string, unknown>)['shortEngine'] === 'ai-image' ? 'ai-image' : 'advanced';
+}
 /** Owner's choice (Dec 1 2026): generation starts 1 hour early; a video that finishes late is posted as soon as it is ready, within this window. */
 export const LATE_POST_WINDOW_MS = 6 * 60 * 60 * 1000;
 export function automationUploadTiming(privateTest: boolean, publishAt: string, now = Date.now()): { publishAt?: string; privacy: 'private' | 'public' } {

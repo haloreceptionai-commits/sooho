@@ -70,4 +70,6 @@
 - [ ] Nov 16 owner hybrid brief (superseded by staged brief above): free-text shot plan per line (1.5-3 s, mechanism close-up every 4 shots); parametric 3D humans (no AI-painted humans); AI cards for objects/landmarks + 2-3 layer AI backdrops; one style lock with rejection; neutral sky+ground fallback (never nearest wrong kit); per-shot vision QA (2 retries then neutral); missing-asset log; no text-to-3D; re-render 1904 marathon + Molasses Flood with shot plan, QA verdicts, video; approve only with zero wrong locations
 - [ ] Pinned 'explosion' sound source changed upstream: full cartoon image rebuilds fail at fetch-sounds until re-pinned (the :blender image builds on :slim, unaffected)
 - [x] Dec 1: videos stalled at 3% and daily posts stopped — background making for new videos, Resume for paused ones, Azure timeout/safety-filter retries, one failed day no longer pauses the schedule, late daily videos post when ready (owner kept 1-hour start). Needs publishing to go live.
-- [~] Dec 1: finish "Axe Murders That Nearly Sparked War" in the background (started 22:18 UTC)
+- [x] Dec 1: "Axe Murders" Short reached the render stage in the background
+- [x] Dec 1: AI Image Video Shorts model (Adam voice, ~0.75 painted 9:16 pictures/s, moody ink comic look, push-in + captions), Create page option and daily automation "Short video model" choice. Assembler redeployed.
+- [ ] Dec 1: AI Image Video first real test Short (40 s) — waits on publishing and the owner's OK to spend on one test

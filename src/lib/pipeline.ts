@@ -161,6 +161,11 @@ export async function runVideo(id: string, input: VideoInput) {
       return;
     }
   }
+  if (input.engine === 'ai-image') {
+    // AI Image Video is made only by the background service (checkpointed steps); there is no in-tab version.
+    actions.updateVideo(id, { status: 'failed', detail: 'Background generation unavailable', error: 'AI Image Video needs background generation, which is switched off right now.' });
+    return;
+  }
   // Owner's explicit Resume: a failed/cancelled cartoon run restarts from its saved voice + direction (no new script or voice spend).
   if (usesCartoonWorker(input.engine) && canResumeApprovedCartoon(prior?.hostedRender?.status ?? '', prior?.cartoonReview)) {
     try { await resumeApprovedCartoon({ data: { videoId: id } }); }

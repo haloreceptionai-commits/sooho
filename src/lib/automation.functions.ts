@@ -1,7 +1,7 @@
 import { createServerFn } from '@tanstack/react-start';
 import { z } from 'zod';
 import { requireSupabaseAuth } from '@/integrations/supabase/auth-middleware';
-import { automationConfig, defaultAutomation, nextAutomationSlots } from './automation';
+import { automationConfig, defaultAutomation, nextAutomationSlots, savedShortEngine } from './automation';
 
 const ws = z.object({ workspaceId: z.string().uuid() });
 export const getAutomation = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
@@ -16,7 +16,7 @@ export const getAutomation = createServerFn({ method: 'POST' }).middleware([requ
       db.from('youtube_connections').select('channel_title').eq('workspace_id', data.workspaceId).eq('user_id', context.userId).maybeSingle(),
     ]);
     if (settingsError || runsError) throw Error('Could not load automation settings');
-    const config = automationConfig.parse({ workspaceId: data.workspaceId, ...defaultAutomation, ...(saved ? { enabled: saved.enabled, formats: saved.formats, shortTime: saved.short_time, longTime: saved.long_time, shortSeconds: saved.short_seconds, longSeconds: saved.long_seconds, focus: saved.focus } : {}) });
+    const config = automationConfig.parse({ workspaceId: data.workspaceId, ...defaultAutomation, ...(saved ? { enabled: saved.enabled, formats: saved.formats, shortTime: saved.short_time, longTime: saved.long_time, shortSeconds: saved.short_seconds, longSeconds: saved.long_seconds, focus: saved.focus, shortEngine: savedShortEngine(saved.settings) } : {}) });
     const { automationReadiness, POSTING_UNVERIFIED } = await import('./automation.server');
     const base = automationReadiness(), verifiedAt = saved?.posting_verified_at ?? null;
     const readiness = !base.ready ? base : verifiedAt ? base : { ready: false, reason: POSTING_UNVERIFIED };
@@ -50,7 +50,7 @@ export const saveAutomation = createServerFn({ method: 'POST' }).middleware([req
       const { stopScheduledAutomation } = await import('./automation.server');
       await stopScheduledAutomation(db, c.workspaceId, context.userId);
     }
-    const { error } = await db.from('video_automation').upsert({ workspace_id: c.workspaceId, user_id: context.userId, enabled: c.enabled, timezone: 'Europe/London', formats: c.formats, short_time: c.shortTime, long_time: c.longTime, short_seconds: c.shortSeconds, long_seconds: c.longSeconds, focus: c.focus.trim(), settings: data.settings, paused_reason: null, updated_at: new Date().toISOString() });
+    const { error } = await db.from('video_automation').upsert({ workspace_id: c.workspaceId, user_id: context.userId, enabled: c.enabled, timezone: 'Europe/London', formats: c.formats, short_time: c.shortTime, long_time: c.longTime, short_seconds: c.shortSeconds, long_seconds: c.longSeconds, focus: c.focus.trim(), settings: { ...data.settings, shortEngine: c.shortEngine }, paused_reason: null, updated_at: new Date().toISOString() });
     if (error) throw Error('Could not save automation');
     return { saved: true, enabled: c.enabled };
   });
@@ -66,7 +66,7 @@ export const verifyAutomationPosting = createServerFn({ method: 'POST' }).middle
     // Make sure a settings row exists to record the check; keep the owner's saved on/off choice.
     const { data: existing } = await db.from('video_automation').select('workspace_id').eq('workspace_id', data.workspaceId).maybeSingle();
     if (!existing) {
-      const { error: insertError } = await db.from('video_automation').insert({ workspace_id: data.workspaceId, user_id: context.userId, enabled: false, timezone: 'Europe/London', formats: c.formats, short_time: c.shortTime, long_time: c.longTime, short_seconds: c.shortSeconds, long_seconds: c.longSeconds, focus: c.focus.trim(), settings: data.settings });
+      const { error: insertError } = await db.from('video_automation').insert({ workspace_id: data.workspaceId, user_id: context.userId, enabled: false, timezone: 'Europe/London', formats: c.formats, short_time: c.shortTime, long_time: c.longTime, short_seconds: c.shortSeconds, long_seconds: c.longSeconds, focus: c.focus.trim(), settings: { ...data.settings, shortEngine: c.shortEngine } });
       if (insertError) throw Error('Could not prepare automation settings');
     }
     const { verifyPostingWithFinishedVideo } = await import('./automation.server');

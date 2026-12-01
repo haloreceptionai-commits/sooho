@@ -19,6 +19,8 @@ export const renderRequest = z.object({
   }),
   clips: z.array(z.object({ path: assetPath, scenes: sceneIndices })).max(500).default([]),
   captions: z.boolean(), sfx: z.boolean(),
+  /** 'ai-image': gentle push-in on every still and phrase captions drawn by the encoder (AI Image Video only). */
+  look: z.literal('ai-image').optional(),
 });
 
 export interface HostedRenderRequest {
@@ -27,6 +29,7 @@ export interface HostedRenderRequest {
   clips: { path: string; scenes: number[] }[];
   captions: boolean;
   sfx: boolean;
+  look?: 'ai-image';
 }
 
 /** Every media grant stays inside this owner's exact video folder. */

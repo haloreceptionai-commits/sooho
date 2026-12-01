@@ -139,7 +139,7 @@ function Create() {
               <div className="flex justify-between text-sm"><span className="font-semibold">Length</span>
                 <span className="font-mono">{format === "short" ? `${shortSec}s` : `${longMin} min`}</span></div>
               {format === "short"
-                ? <input aria-label="Short length in seconds" type="range" min={isAdvancedEngine(engine) ? 10 : 30} max={90} step={isAdvancedEngine(engine) ? 1 : 5} value={shortSec} onChange={(e) => setShortSec(+e.target.value)} className="mt-2 w-full accent-primary" />
+                ? <input aria-label="Short length in seconds" type="range" min={engine === "ai-image" ? 20 : isAdvancedEngine(engine) ? 10 : 30} max={90} step={isAdvancedEngine(engine) || engine === "ai-image" ? 1 : 5} value={shortSec} onChange={(e) => setShortSec(+e.target.value)} className="mt-2 w-full accent-primary" />
                 : <input type="range" min={3} max={15} step={1} value={longMin} onChange={(e) => setLongMin(+e.target.value)} className="mt-2 w-full accent-primary" />}
             </div>
           </Panel>
@@ -192,10 +192,11 @@ function Create() {
                 <select id="engine" aria-label="Video model" className={input} value={engine} onChange={(e) => setEngine(e.target.value as VideoEngine)}>
                   <option value="advanced">Advanced Video AI — painted characters in inked 3D sets</option>
                   <option value="advanced-v2">Advanced Cartoon v2 — characters in real 3D Everything World sets</option>
+                  <option value="ai-image">AI Image Video — painted comic pictures, word-timed cuts</option>
                 </select>
                 <div className="rounded-md border bg-muted/40 p-3">
-                  <p className="text-sm font-bold">{engine === "advanced-v2" ? "Advanced Cartoon v2" : "Advanced Video AI"}</p>
-                  <p className="mt-1 text-xs text-muted-foreground">{engine === "advanced-v2" ? "Each shot's set is a real 3D place from the Everything World (streets, offices, hospitals, villages, battlefields and more) with the same story, characters and captions. Renders on Azure GPUs, retries and repairs itself if a step fails — safe to close your browser." : "3D worlds and characters in inked sets, depth of field, VFX, music, ambience and sound effects, word-pop captions and on-screen graphics. Renders on Azure GPUs, retries and repairs itself if a step fails — safe to close your browser."}</p>
+                  <p className="text-sm font-bold">{engine === "ai-image" ? "AI Image Video" : engine === "advanced-v2" ? "Advanced Cartoon v2" : "Advanced Video AI"}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{engine === "ai-image" ? "A fast run of painted 9:16 comic pictures (about 3 every 4 seconds) in a moody ink style, each cut landing on the words it shows, with the faster Adam narrator, captions, music and sound. Made in the background — safe to close your browser." : engine === "advanced-v2" ? "Each shot's set is a real 3D place from the Everything World (streets, offices, hospitals, villages, battlefields and more) with the same story, characters and captions. Renders on Azure GPUs, retries and repairs itself if a step fails — safe to close your browser." : "3D worlds and characters in inked sets, depth of field, VFX, music, ambience and sound effects, word-pop captions and on-screen graphics. Renders on Azure GPUs, retries and repairs itself if a step fails — safe to close your browser."}</p>
                 </div>
               </div>
             )}

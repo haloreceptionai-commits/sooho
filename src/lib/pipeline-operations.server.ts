@@ -691,7 +691,7 @@ const VOICES = new Set(["onyx", "ash", "echo", "ballad", "verse", "cedar"]);
 export const generateVoiceOperation = async ({ data }: { data: VoiceInput }): Promise<{ audio: string; engine: "lovable" | "elevenlabs"; deployment: string; voice: string }> => {
     const narration = narrationSettings(data.style, data.text);
     if (narration.provider === 'elevenlabs') {
-      return { audio: toBase64(await generateElevenLabsNarration(narration.text)), engine: 'elevenlabs', deployment: 'eleven_multilingual_v2', voice: narration.voice };
+      return { audio: toBase64(await generateElevenLabsNarration(narration.text, narration.voice, narration.settings)), engine: 'elevenlabs', deployment: 'eleven_multilingual_v2', voice: narration.voice };
     }
     const res = await generateSpeech({
         model: "google/gemini-3.1-flash-tts-preview",
@@ -1008,3 +1008,44 @@ export const paintAdvancedCardOperation = async ({ data }: { data: { look: strin
   }
   throw Error('Character card could not be painted');
 };
+
+// ---------------- AI Image Video: one literal comic picture per spoken phrase ----------------
+const AI_IMAGE_BOARD = `You storyboard a vertical 9:16 storytelling Short drawn as moody 2D webcomic pictures. The picture cuts about every 1.3 seconds and EVERY picture literally shows what the narrator is saying in that phrase.
+For each numbered phrase write ONE picture (max 45 words): who is in it, what they are doing or feeling, the place, the time of day and the light (lamp, window, screen, fire glow). If the phrase names an object, number or place, show that object or place big in frame.
+Rules: literal meaning always wins over variety; the full sentence resolves pronouns; keep the same place across neighbouring phrases unless the story moves; vary the camera (close-up face, over-the-shoulder, wide room, low angle, object insert) so two neighbouring pictures never look the same. cast = the named characters from the cast list who are visible (empty when the picture is a place or object). Never invent characters outside the cast list except unnamed background people. Family friendly, no gore. Never any readable text, letters, numbers or signs in the picture.`;
+export async function aiImageStoryboardOperation(data: { beats: { i: number; text: string; scene: string }[]; cast: { name: string; look: string }[]; topic: string; deployment: string }) {
+  const names = data.cast.map(c => c.name).filter(Boolean);
+  const schema = { type: 'object', additionalProperties: false, required: ['shots'], properties: { shots: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['i', 'visual', 'cast'], properties: { i: { type: 'integer' }, visual: { type: 'string' }, cast: { type: 'array', items: names.length ? { type: 'string', enum: names } : { type: 'string' } } } } } } };
+  const user = `Topic: ${data.topic}\nCast list: ${data.cast.map(c => `${c.name} — ${c.look}`).join('; ') || 'none'}\nReturn exactly one shot for every supplied index, no duplicates.\n` + data.beats.map(b => `${b.i}: CURRENT SPOKEN PHRASE: "${b.text}"\nContext: ${b.scene}`).join('\n');
+  const r = await azureJson<{ shots: { i: number; visual: string; cast: string[] }[] }>(data.deployment, AI_IMAGE_BOARD, user, 'ai_image_board', schema, 'Picture storyboard');
+  const expected = new Set(data.beats.map(b => b.i)), seen = new Set<number>();
+  for (const shot of r.shots) {
+    if (!expected.has(shot.i) || seen.has(shot.i) || !shot.visual.trim()) throw new Error('Picture storyboard returned invalid scene associations');
+    seen.add(shot.i);
+  }
+  if (seen.size !== expected.size) throw new Error('Picture storyboard omitted a spoken phrase');
+  return r.shots.map(s => ({ i: s.i, visual: s.visual.slice(0, 600), cast: (s.cast ?? []).filter(n => names.includes(n)).slice(0, 3) }));
+}
+
+/** One vision pass per picture: stray lettering, and (when people are expected) how closely they match the character sheet. */
+export async function checkAiImageOperation(data: { image: string; sheet?: string | undefined; cast: string; deployment: string }) {
+  const people = !!(data.sheet && data.cast);
+  const res = await azure(`${safeName(data.deployment)}/chat/completions`, {
+    messages: [
+      { role: 'system', content: 'You quality-check pictures for a 2D webcomic video. Report readable text or lettering anywhere (words, letters, numbers, signs, captions, watermarks; unreadable scribbles and screen glow without letters are fine). When a reference sheet is given, also score 0-10 how closely the characters in the picture match it (same face, hair, outfit colours, proportions; 10 = identical).' },
+      { role: 'user', content: [
+        { type: 'text', text: people ? `Characters expected: ${data.cast.slice(0, 600)}. Image 1 = reference sheet, image 2 = picture to check. Reply JSON {"text": bool, "what": "text you can read or empty", "score": 0-10, "issue": "what differs or empty"}.` : 'Reply JSON {"text": bool, "what": "text you can read or empty", "score": 10, "issue": ""}.' },
+        ...(people ? [{ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${data.sheet}`, detail: 'low' } }] : []),
+        { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${data.image}`, detail: 'low' } },
+      ] },
+    ],
+    max_completion_tokens: 2000, reasoning_effort: effortFor(data.deployment, 'none'),
+    response_format: { type: 'json_schema', json_schema: { name: 'ai_image_check', strict: true, schema: { type: 'object', additionalProperties: false, required: ['text', 'what', 'score', 'issue'], properties: { text: { type: 'boolean' }, what: S, score: { type: 'integer' }, issue: S } } } },
+  });
+  if (!res.ok) await fail(res, 'Picture check');
+  const j = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  try {
+    const v = JSON.parse(j.choices?.[0]?.message?.content ?? '') as { text: boolean; what: string; score: number; issue: string };
+    return { text: !!v.text, what: String(v.what ?? '').slice(0, 120), score: people ? Math.max(0, Math.min(10, Math.round(v.score))) : 10, issue: String(v.issue ?? '').slice(0, 200) };
+  } catch { return { text: false, what: '', score: 10, issue: 'unreadable check' }; }
+}

@@ -18,7 +18,12 @@ export const STYLE_ANCHORS: Record<string, string> = {
 };
 
 export const STYLES = Object.keys(STYLE_ANCHORS);
+/** AI Image Video house look (from the owner's four reference stills). Not offered in the style picker: the engine always uses it. */
+export const AI_IMAGE_STYLE = "AI Image comic";
+const ENGINE_ANCHORS: Record<string, string> = {
+  [AI_IMAGE_STYLE]: "Moody cinematic 2D webcomic illustration for a viral storytelling Short: bold clean black ink outlines of medium-heavy weight on every character and object, flat cel shading with one or two crisp shadow tones, no gradients on characters. Night-time or dim interior mood: deep navy and slate-blue shadows filling most of the frame, contrasted with warm amber-orange practical light (desk lamps, doorways, windows, fire) and occasional saturated red alarm accents (glowing screens, warning lights, danger). Characters are simple expressive cartoon people with slightly elongated limbs, plain pale faces, small black dot eyes, simple brows and open mouths showing clear emotion, comic effects like sweat drops, short motion lines and shock marks around heads; period-accurate everyday clothes in muted colours with one strong colour each. Backgrounds are detailed lived-in rooms and places with real furniture, shelves, props and depth, drawn in the same ink style. Cinematic camera: dramatic high or low angles, strong foreground objects, clear focal subject.",
+};
 export const DEFAULT_STYLE = "3D animated cartoon";
 /** Long-form history videos open on the flat 2D look (Shorts keep the 3D default). */
 export const LONG_DEFAULT_STYLE = "Flat 2D history cartoon";
-export const styleAnchor = (s: string) => STYLE_ANCHORS[s] ?? STYLE_ANCHORS[DEFAULT_STYLE]!;
+export const styleAnchor = (s: string) => STYLE_ANCHORS[s] ?? ENGINE_ANCHORS[s] ?? STYLE_ANCHORS[DEFAULT_STYLE]!;

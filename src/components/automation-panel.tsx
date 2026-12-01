@@ -68,6 +68,7 @@ function WorkspaceAutomation({ workspaceId, settings }: { workspaceId: string; s
               <label><span className={label}>Daily posting time</span><input aria-label={`${short ? 'Short' : 'Long-form'} posting time`} type="time" className={`${input} mt-1.5`} value={short ? c.shortTime : c.longTime} disabled={!selected} onChange={e => set(short ? { shortTime: e.target.value } : { longTime: e.target.value })} /></label>
               <label><span className={label}>Video length</span><select aria-label={`${short ? 'Short' : 'Long-form'} video length`} className={`${input} mt-1.5`} value={short ? c.shortSeconds : c.longSeconds} disabled={!selected} onChange={e => set(short ? { shortSeconds: Number(e.target.value) } : { longSeconds: Number(e.target.value) })}>{(short ? [15, 30, 45, 60, 90] : [180, 300, 600, 900, 1200]).map(s => <option key={s} value={s}>{short ? `${s} seconds` : `${s / 60} minutes`}</option>)}</select></label>
             </div>
+            {short && <label className="block"><span className={label}>Short video model</span><select aria-label="Short video model" className={`${input} mt-1.5`} value={c.shortEngine} disabled={!selected} onChange={e => set({ shortEngine: e.target.value === 'ai-image' ? 'ai-image' : 'advanced' })}><option value="advanced">Advanced Video AI — 3D</option><option value="ai-image">AI Image Video — painted comic pictures</option></select></label>}
           </div>;
         })}
       </div>

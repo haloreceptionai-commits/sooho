@@ -10,7 +10,8 @@ import { submitCartoonOperation } from './cartoon-submit.server';
 import { submitHostedRenderOperation } from './assembly-submit.server';
 import { renderRequest } from './hosted-render';
 import { generationPath } from './generation-policy';
-import { assertVideoEngine, isAdvancedEngine } from './video-engines';
+import { assertVideoEngine, isAdvancedEngine, isAiImageEngine } from './video-engines';
+import { backgroundAiImage } from './generation-ai-image.server';
 import { GenerationCheckpointSaved } from './generation-checkpoint';
 export { GenerationCheckpointSaved } from './generation-checkpoint';
 import { backgroundAdvanced } from './generation-advanced.server';
@@ -146,6 +147,12 @@ export async function advanceGeneration(db: Client, job: Job, owner: string, fen
     await up({ cartoonCheckpoint: cp, progress: 70 });
     const rendered = await step('handoff', JSON.stringify(cp), () => submitCartoonOperation({ data: cp, context }));
     await up({ hostedRender: rendered, stage: 'render', progress: 72, detail: 'Daily Advanced render · safe to close your browser' });
+  } else if (isAiImageEngine(input.engine)) {
+    if (input.format !== 'short') throw Error('AI Image Video makes Shorts only');
+    const cp = await backgroundAiImage(script, input, settings, { step, asset, read: readAsset, up });
+    await up({ assemblyCheckpoint: cp, progress: 70 });
+    const rendered = await step('handoff', JSON.stringify(cp), () => submitHostedRenderOperation({ data: renderRequest.parse({ videoId: job.video_id, checkpoint: cp, clips: [], captions: true, sfx: settings.soundEffects, look: 'ai-image' }), context }));
+    await up({ hostedRender: rendered, stage: 'render', progress: 72, detail: 'AI Image Video assembly · safe to close your browser' });
   } else if (input.engine === 'cartoon') {
     const direction = await step('director', JSON.stringify(plan.scenes), () => directCartoonOperation({ data: { scenes: plan.scenes.map(sc => `${sc.narration} Visual: ${sc.image_prompt}`), deployment: settings.scriptDeployment } }));
     const narration = plan.scenes.map(sc => speakable(sc.narration.trim()));

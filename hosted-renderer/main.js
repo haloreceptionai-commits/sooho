@@ -5,6 +5,7 @@ import { readFile, writeFile, stat } from 'node:fs/promises';
 import { createWriteStream } from 'node:fs';
 import { spawn } from 'node:child_process';
 import ffmpegPath from 'ffmpeg-static';
+import { encodeMovingStills } from './still-motion.js';
 
 await Actor.init();
 const input = await Actor.getInput();
@@ -37,6 +38,16 @@ async function encodeStills(input, r) {
       }
     }
   }));
+  if (m.look === 'ai-image') {
+    // AI Image Video: gentle push-in per picture plus the phrase caption drawn in the page, joined frame-exact.
+    await notify({ type: 'progress', progress: 60 }).catch(() => {});
+    const captions = files.map((_, i) => r.captions?.includes(i) ? `/tmp/caption-${i}.png` : undefined);
+    await encodeMovingStills({ ffmpeg: ffmpegPath, cuts: r.cuts, files, captions, mix: '/tmp/mix.wav', duration: r.duration, W, H, FPS, out: '/tmp/out.mp4' });
+    const moved = await readFile('/tmp/out.mp4');
+    const sent = await fetch(input.uploadUrl, { method: 'PUT', headers: { 'Content-Type': 'video/mp4', 'x-upsert': 'true' }, body: moved });
+    if (!sent.ok) throw new Error(`Cloud video upload failed [${sent.status}]`);
+    return { type: 'done', mime: 'video/mp4', size: (await stat('/tmp/out.mp4')).size };
+  }
   // snap every cut to the frame grid so drift never accumulates
   const frames = r.cuts.map(c => Math.round(c.end * FPS) - Math.round(c.start * FPS));
   let list = 'ffconcat version 1.0\n';
@@ -83,6 +94,8 @@ try {
   const bundle = await readFile(new URL('./renderer.js', import.meta.url));
   server = createServer((req, res) => {
     if (req.url === '/audio' && req.method === 'POST') { const f = createWriteStream('/tmp/mix.wav'); req.pipe(f); f.on('finish', () => res.end('ok')); return; }
+    const cap = /^\/caption\/(\d{1,4})$/.exec(req.url ?? '');
+    if (cap && req.method === 'POST') { const f = createWriteStream(`/tmp/caption-${cap[1]}.png`); req.pipe(f); f.on('finish', () => res.end('ok')); return; }
     if (req.url === '/renderer.js') { res.setHeader('Content-Type', 'text/javascript'); res.end(bundle); }
     else { res.setHeader('Content-Type', 'text/html'); res.end('<!doctype html><html><head><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Manrope:wght@800;900&display=swap"></head><body></body></html>'); }
   });
@@ -110,7 +123,37 @@ try {
       const out = await renderStillCuts(plan, voice, { width: m.width, height: m.height, captions: false, sfx: m.sfx });
       const posted = await fetch('/audio', { method: 'POST', body: out.wav });
       if (!posted.ok) throw new Error('Soundtrack could not be saved');
-      return { offline: true, cuts: out.cuts, duration: out.duration, stats: out.stats };
+      const captions = [];
+      if (m.look === 'ai-image' && m.captions) {
+        // Phrase captions: bold white Manrope with a thick dark outline in the lower third, one per picture.
+        await document.fonts.load('900 90px Manrope');
+        for (let i = 0; i < plan.length; i++) {
+          const words = plan[i].text.toUpperCase().replace(/\s+/g, ' ').trim().split(' ').filter(Boolean);
+          if (!words.length) continue;
+          const c = document.createElement('canvas'); c.width = m.width; c.height = m.height;
+          const g = c.getContext('2d');
+          let size = Math.round(m.width * 0.088), lines = [];
+          for (; size > 40; size -= 4) {
+            g.font = `900 ${size}px Manrope, sans-serif`;
+            lines = []; let line = '';
+            for (const w of words) { const t = line ? `${line} ${w}` : w; if (g.measureText(t).width > m.width * 0.84 && line) { lines.push(line); line = w; } else line = t; }
+            if (line) lines.push(line);
+            if (lines.length <= 2 && lines.every(l => g.measureText(l).width <= m.width * 0.86)) break;
+          }
+          g.textAlign = 'center'; g.textBaseline = 'middle'; g.lineJoin = 'round';
+          const lh = size * 1.12, top = m.height * 0.71 - (lines.length - 1) * lh / 2;
+          lines.forEach((l, n) => {
+            const y = top + n * lh;
+            g.lineWidth = size * 0.22; g.strokeStyle = 'rgba(10,12,24,0.95)'; g.strokeText(l, m.width / 2, y);
+            g.fillStyle = /\d/.test(l) ? '#ffd23f' : '#ffffff'; g.fillText(l, m.width / 2, y);
+          });
+          const blob = await new Promise(r => c.toBlob(r, 'image/png'));
+          const sent = await fetch(`/caption/${i}`, { method: 'POST', body: blob });
+          if (!sent.ok) throw new Error('Caption could not be saved');
+          captions.push(i);
+        }
+      }
+      return { offline: true, cuts: out.cuts, duration: out.duration, stats: out.stats, captions };
     }
     const scenes = [];
     for (let i = 0; i < m.checkpoint.plan.scenes.length; i++) {
@@ -132,7 +175,7 @@ try {
     return { type: 'done', duration: out.duration, mime: out.mime, size: out.blob.size, stats: out.stats };
   }, input);
   if (result.offline) Object.assign(result, await encodeStills(input, result));
-  delete result.offline; delete result.cuts;
+  delete result.offline; delete result.cuts; delete result.captions;
   await Actor.setValue('PENDING-COMPLETION', result);
   const saved = await notify(result);
   if (!saved.accepted) throw new Error('Video completion was not accepted');
