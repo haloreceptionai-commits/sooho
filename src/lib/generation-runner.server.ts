@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { forwardOnlyPatch } from './progress-patch';
 import type { Database, Json } from '@/integrations/supabase/types';
 import type { VideoInput, Settings } from './store';
 import type { ScriptCheckpoint, SeedanceCheckpoint } from './pipeline';
@@ -48,7 +49,9 @@ export async function advanceGeneration(db: Client, job: Job, owner: string, fen
   if (readError || !row) throw Error('Saved video is unavailable');
   let record = row.data as Record<string, Json>;
   // Mutations are fenced by the DB function, not a read-before-write check.
-  const up = async (patch: Record<string, unknown>) => {
+  const up = async (raw: Record<string, unknown>) => {
+    const patch = forwardOnlyPatch(record['progress'], raw);
+    if (!patch) return;
     const { data, error } = await db.rpc('patch_generation_video', { ...auth, p_patch: patch as Json });
     if (error || !data) throw Error('Generation ownership changed');
     record = { ...record, ...patch } as Record<string, Json>;
