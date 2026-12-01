@@ -131,12 +131,12 @@ export async function advanceGeneration(db: Client, job: Job, owner: string, fen
   if (!script.plan.scenes.length) throw Error('The script came back empty');
   if (!script.gate.ready || !script.judgeOk) await up({ checks: script.gate.blockers });
   const plan = script.plan;
-  await up({ title: plan.title, description: plan.description, sceneCount: plan.scenes.length, status: 'running', stage: 'voice', progress: 12 });
+  await up({ title: plan.title, description: plan.description, sceneCount: plan.scenes.length, status: 'running', stage: 'voice', progress: 12, detail: 'Script ready · planning the scenes…' });
   const context = { supabase: db, userId: job.user_id };
   if (isAdvancedEngine(input.engine)) {
     if (input.format !== 'short') throw Error('Unattended Advanced generation currently supports Shorts only');
     const narration = plan.scenes.map(sc => speakable(sc.narration.trim())), text = narration.join(' ');
-    const directed = await backgroundAdvanced(narration, plan.scenes.map(sc => `${sc.narration} Visual: ${sc.image_prompt}`), settings, { step, save: saveMedia, read: readAsset });
+    const directed = await backgroundAdvanced(narration, plan.scenes.map(sc => `${sc.narration} Visual: ${sc.image_prompt}`), settings, { step, save: saveMedia, read: readAsset, progress: (progress, detail) => up({ stage: progress < 66 ? 'images' : 'voice', progress, detail }) });
     await up({ directionCheckpoint: directed.direction, checks: [...script.gate.blockers, ...directed.log].slice(0, 100) });
     const voicePath = await step('voice/advanced', text, async () => {
       const take = await generateVoiceOperation({ data: { text, voice: 'onyx', deployment: settings.ttsDeployment, style: 'short' } });
