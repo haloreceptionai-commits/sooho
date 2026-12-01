@@ -1,12 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { automationConfig, automationEngine, automationRunAllowed, automationUploadTiming, defaultAutomation, dueAutomationSlots, londonInstant, nextAutomationSlots, youtubeScheduledStatus } from '@/lib/automation';
+import { automationConfig, automationEngine, automationPostExpired, automationRunAllowed, automationUploadTiming, defaultAutomation, dueAutomationSlots, londonInstant, nextAutomationSlots, youtubeScheduledStatus } from '@/lib/automation';
 
 describe('daily video automation', () => {
   it('never gives a private verification upload a public posting time', () => {
-    expect(automationUploadTiming(true, '2026-11-26T18:00:00Z')).toEqual({});
+    expect(automationUploadTiming(true, '2026-11-26T18:00:00Z', Date.parse('2026-11-26T17:00:00Z'))).toEqual({ privacy: 'private' });
   });
-  it('keeps the chosen publication time for normal daily uploads', () => {
-    expect(automationUploadTiming(false, '2026-11-26T18:00:00Z')).toEqual({ publishAt: '2026-11-26T18:00:00Z' });
+  it('keeps the chosen publication time for normal daily uploads that are ready early', () => {
+    expect(automationUploadTiming(false, '2026-11-26T18:00:00Z', Date.parse('2026-11-26T17:40:00Z'))).toEqual({ publishAt: '2026-11-26T18:00:00Z', privacy: 'private' });
+  });
+  it('posts a daily video that finished after its posting time straight away', () => {
+    expect(automationUploadTiming(false, '2026-11-26T09:30:00Z', Date.parse('2026-11-26T09:36:00Z'))).toEqual({ privacy: 'public' });
+  });
+  it('still posts a late daily video up to 6 hours after the posting time, not later', () => {
+    expect(automationPostExpired('2026-11-26T09:30:00Z', Date.parse('2026-11-26T15:29:00Z'))).toBe(false);
+    expect(automationPostExpired('2026-11-26T09:30:00Z', Date.parse('2026-11-26T15:31:00Z'))).toBe(true);
   });
   it('allows an explicitly approved private test without turning daily automation on', () => {
     expect(automationRunAllowed(true, false, null)).toBe(true);

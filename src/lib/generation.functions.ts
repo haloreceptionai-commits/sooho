@@ -7,8 +7,8 @@ const videoId = z.string().regex(/^[a-zA-Z0-9_-]{1,100}$/);
 export const startBackgroundGeneration = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .inputValidator((data: { videoId: string; settings: Settings }) => ({ ...data, videoId: videoId.parse(data.videoId) }))
   .handler(async ({ data, context }) => {
-    // Rollout remains disabled until deployed worker/endpoints and interruption tests pass.
-    if (process.env['GENERATION_ROLLOUT_ENABLED'] !== 'true') throw Error('Background generation is not enabled yet');
+    // Background making is on by default (daily automation proved it); GENERATION_ROLLOUT_ENABLED=off is the kill switch.
+    if (process.env['GENERATION_ROLLOUT_ENABLED'] === 'off') throw Error('Background generation is turned off');
     const { data: video, error } = await context.supabase.from('videos').select('data,user_id').eq('id', data.videoId).single();
     if (error || !video || video.user_id !== context.userId) throw Error('Video not found');
     assertVideoEngine((video.data as unknown as { input?: { engine?: unknown } }).input?.engine);
@@ -28,7 +28,25 @@ export const startBackgroundGeneration = createServerFn({ method: 'POST' }).midd
   });
 
 export const backgroundGenerationEnabled = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
-  .handler(() => ({ enabled: process.env['GENERATION_ROLLOUT_ENABLED'] === 'true' }));
+  .handler(() => ({ enabled: process.env['GENERATION_ROLLOUT_ENABLED'] !== 'off' }));
+
+/** Owner's Resume for a paused background video: keeps every finished step, gives the stopped step one more try. */
+export const resumeBackgroundGeneration = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
+  .inputValidator((data: { videoId: string }) => ({ videoId: videoId.parse(data.videoId) }))
+  .handler(async ({ data, context }) => {
+    const { data: job, error } = await context.supabase.from('generation_jobs').select('id,status').eq('video_id', data.videoId).eq('status', 'paused').maybeSingle();
+    if (error || !job) throw Error('This video has no paused background run to resume');
+    const { digest } = await import('./generation-runner.server');
+    const { supabaseAdmin: db } = await import('@/integrations/supabase/client.server');
+    const token = crypto.randomUUID() + crypto.randomUUID();
+    const { data: resumed, error: resumeError } = await db.rpc('resume_generation_job', { p_job: job.id, p_user: context.userId, p_new_hash: await digest(token) });
+    if (resumeError || !resumed) throw Error('This run cannot be resumed (daily runs restart the next day)');
+    const { startGenerationWorker } = await import('./generation-dispatch.server');
+    const run = await startGenerationWorker(job.id, token);
+    const { error: trackError } = await db.from('generation_jobs').update({ run_id: run }).eq('id', job.id);
+    if (trackError) throw Error('Worker started but tracking is uncertain; do not restart');
+    return { id: job.id };
+  });
 
 export const cancelBackgroundGeneration = createServerFn({ method: 'POST' }).middleware([requireSupabaseAuth])
   .inputValidator((data: { videoId: string }) => ({ videoId: videoId.parse(data.videoId) }))

@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
-import { automationReadiness, automationTick, advanceAutomationUpload } from '@/lib/automation.server';
+import { automationReadiness, automationTick, advanceAutomationUpload, pauseAutomation } from '@/lib/automation.server';
 
 const mocks = vi.hoisted(() => ({ dispatch: vi.fn(async () => 'execution-1') }));
 vi.mock('@/lib/generation-dispatch.server', () => ({ startGenerationWorker: mocks.dispatch }));
@@ -78,5 +78,30 @@ describe('daily automation service boundaries', () => {
     const { db, rpc } = fakeDb({ off: true });
     expect(await advanceAutomationUpload(db, 'generation', 'owner')).toEqual({ status: 'paused', error: 'Daily automation is off' });
     expect(rpc).not.toHaveBeenCalled();
+  });
+});
+describe('one failed daily video', () => {
+  function recorder() {
+    const writes: string[] = [];
+    const from = vi.fn((table: string) => {
+      const chain = {
+        select: () => chain, eq: () => chain, in: () => chain,
+        update: () => { writes.push(table); return chain; },
+        single: async () => ({ data: { private_test: false }, error: null }),
+        then: (resolve: (r: unknown) => unknown) => Promise.resolve({ error: null }).then(resolve),
+      };
+      return chain;
+    });
+    return { db: { from } as unknown as SupabaseClient<Database>, writes };
+  }
+  it('stops only that day when the AI script times out, so tomorrow still runs', async () => {
+    const { db, writes } = recorder();
+    await pauseAutomation(db, { id: 'run', workspace_id: 'workspace-1' }, '[524] Script writer: error code: 524');
+    expect(writes).toEqual(['video_automation_runs']);
+  });
+  it('pauses future days only for a YouTube problem the owner must fix', async () => {
+    const { db, writes } = recorder();
+    await pauseAutomation(db, { id: 'run', workspace_id: 'workspace-1' }, "This workspace's YouTube channel is disconnected", 'schedule');
+    expect(writes.sort()).toEqual(['video_automation', 'video_automation_runs']);
   });
 });

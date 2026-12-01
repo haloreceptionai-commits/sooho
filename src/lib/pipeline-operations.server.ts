@@ -6,6 +6,7 @@ import { cartoonDirection, OUTFITS, VOCAB } from '@/lib/cartoon-job';
 import { z } from 'zod';
 
 import { azureOpenAIRequest } from './azure-openai.server';
+import { azureRetryPlan, FILTER_NOTE, softenForFilter } from './azure-retry';
 import { generateSpeech } from '@lovable.dev/ai-gateway';
 import { generateElevenLabsNarration } from './elevenlabs-narration.server';
 import { ADVANCED_STORY_DIRECTION } from './advanced-story';
@@ -41,40 +42,50 @@ function toBase64(buf: ArrayBuffer) {
 }
 
 
-/** Streams a strict-JSON chat completion from Azure (streaming keeps the gateway alive on long calls). */
+/** Streams a strict-JSON chat completion from Azure (streaming keeps the gateway alive on long calls).
+ * Gateway timeouts/overload are tried again, and a content-filter refusal is retried once with graphic words softened (azure-retry.ts). */
 export async function azureJson<T>(deployment: string, system: string, user: string, name: string, schema: unknown, what: string, effort: "none" | "low" | "medium" | "high" = "none"): Promise<T> {
-  const res = await azure(`${safeName(deployment)}/chat/completions`, {
-    messages: [{ role: "system", content: system }, { role: "user", content: user }],
-    max_completion_tokens: 32000,
-    reasoning_effort: effortFor(deployment, effort),
-    stream: true,
-    response_format: { type: "json_schema", json_schema: { name, strict: true, schema } },
-  });
-  if (!res.ok || !res.body) await fail(res, what);
-  let content = "", refusal = "", buf = "", finish = "";
-  if (!res.body) throw Error(`${what} returned no body`);
-  const reader = res.body.getReader();
-  const dec = new TextDecoder();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    buf += dec.decode(value, { stream: true });
-    let nl: number;
-    while ((nl = buf.indexOf("\n")) >= 0) {
-      const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
-      if (!line.startsWith("data:")) continue;
-      const payload = line.slice(5).trim();
-      if (payload === "[DONE]") continue;
-      try {
-        const j = JSON.parse(payload) as { choices?: { delta?: { content?: string; refusal?: string }; finish_reason?: string | null }[] };
-        finish = j.choices?.[0]?.finish_reason ?? finish;
-        content += j.choices?.[0]?.delta?.content ?? "";
-        refusal += j.choices?.[0]?.delta?.refusal ?? "";
-      } catch { /* keep-alive */ }
+  let soft = false;
+  for (let attempt = 0; ; attempt++) {
+    const res = await azure(`${safeName(deployment)}/chat/completions`, {
+      messages: [{ role: "system", content: soft ? `${softenForFilter(system)}\n\n${FILTER_NOTE}` : system }, { role: "user", content: soft ? softenForFilter(user) : user }],
+      max_completion_tokens: 32000,
+      reasoning_effort: effortFor(deployment, effort),
+      stream: true,
+      response_format: { type: "json_schema", json_schema: { name, strict: true, schema } },
+    });
+    if (!res.ok || !res.body) {
+      const body = await res.clone().text().catch(() => "");
+      const next = azureRetryPlan({ attempt, status: res.status, body });
+      if (next === 'soften') { console.warn(`${what}: content filter, retrying with softer wording`); soft = true; continue; }
+      if (next === 'wait') { console.warn(`${what}: Azure ${res.status}, retrying`); await new Promise((r) => setTimeout(r, 3000 * (attempt + 1))); continue; }
+      await fail(res, what);
     }
+    let content = "", refusal = "", buf = "", finish = "";
+    const reader = res.body!.getReader();
+    const dec = new TextDecoder();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let nl: number;
+      while ((nl = buf.indexOf("\n")) >= 0) {
+        const line = buf.slice(0, nl).trim(); buf = buf.slice(nl + 1);
+        if (!line.startsWith("data:")) continue;
+        const payload = line.slice(5).trim();
+        if (payload === "[DONE]") continue;
+        try {
+          const j = JSON.parse(payload) as { choices?: { delta?: { content?: string; refusal?: string }; finish_reason?: string | null }[] };
+          finish = j.choices?.[0]?.finish_reason ?? finish;
+          content += j.choices?.[0]?.delta?.content ?? "";
+          refusal += j.choices?.[0]?.delta?.refusal ?? "";
+        } catch { /* keep-alive */ }
+      }
+    }
+    if (finish === 'content_filter' && azureRetryPlan({ attempt, finish }) === 'soften') { soft = true; continue; }
+    if (refusal) throw new Error(`${what} refused: ${refusal}`);
+    try { return JSON.parse(content) as T; } catch { throw new Error(`${what} returned an unreadable answer (finish: ${finish || 'unknown'}, ${content.length} characters${finish === 'length' ? ', ran out of room' : ''})`); }
   }
-  if (refusal) throw new Error(`${what} refused: ${refusal}`);
-  try { return JSON.parse(content) as T; } catch { throw new Error(`${what} returned an unreadable answer (finish: ${finish || 'unknown'}, ${content.length} characters${finish === 'length' ? ', ran out of room' : ''})`); }
 }
 
 // ---------------- Fact check ----------------

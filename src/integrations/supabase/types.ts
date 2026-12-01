@@ -25,6 +25,7 @@ export type Database = {
           user_id: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           page_access_token: string
@@ -65,7 +66,7 @@ export type Database = {
           lease_owner: string | null
           lease_until: string | null
           recovery_count: number
-          request: Json
+          request: NonNullable<Json>
           run_id: string | null
           status: string
           token_hash: string
@@ -73,6 +74,7 @@ export type Database = {
           user_id: string
           video_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           error?: string | null
@@ -82,7 +84,7 @@ export type Database = {
           lease_owner?: string | null
           lease_until?: string | null
           recovery_count?: number
-          request: Json
+          request: NonNullable<Json>
           run_id?: string | null
           status?: string
           token_hash: string
@@ -99,7 +101,7 @@ export type Database = {
           lease_owner?: string | null
           lease_until?: string | null
           recovery_count?: number
-          request?: Json
+          request?: NonNullable<Json>
           run_id?: string | null
           status?: string
           token_hash?: string
@@ -130,6 +132,7 @@ export type Database = {
           step_key: string
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           error?: string | null
@@ -170,9 +173,9 @@ export type Database = {
           error: string | null
           expires_at: string
           id: string
-          manifest: Json
+          manifest: NonNullable<Json>
           output_path: string
-          recovery: Json
+          recovery: NonNullable<Json>
           run_id: string | null
           status: string
           token_hash: string
@@ -180,14 +183,15 @@ export type Database = {
           user_id: string
           video_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           error?: string | null
           expires_at: string
           id?: string
-          manifest: Json
+          manifest: NonNullable<Json>
           output_path: string
-          recovery?: Json
+          recovery?: NonNullable<Json>
           run_id?: string | null
           status?: string
           token_hash: string
@@ -200,9 +204,9 @@ export type Database = {
           error?: string | null
           expires_at?: string
           id?: string
-          manifest?: Json
+          manifest?: NonNullable<Json>
           output_path?: string
-          recovery?: Json
+          recovery?: NonNullable<Json>
           run_id?: string | null
           status?: string
           token_hash?: string
@@ -224,16 +228,17 @@ export type Database = {
         Row: {
           batch_id: string
           created_at: string
-          data: Json
+          data: NonNullable<Json>
           fact_key: string
           id: string
           saved: boolean
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           batch_id: string
           created_at?: string
-          data: Json
+          data: NonNullable<Json>
           fact_key: string
           id?: string
           saved?: boolean
@@ -242,7 +247,7 @@ export type Database = {
         Update: {
           batch_id?: string
           created_at?: string
-          data?: Json
+          data?: NonNullable<Json>
           fact_key?: string
           id?: string
           saved?: boolean
@@ -261,7 +266,7 @@ export type Database = {
           paused_reason: string | null
           posting_verified_at: string | null
           posting_verified_youtube_id: string | null
-          settings: Json
+          settings: NonNullable<Json>
           short_seconds: number
           short_time: string
           timezone: string
@@ -269,6 +274,7 @@ export type Database = {
           user_id: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           enabled?: boolean
           focus?: string
@@ -279,7 +285,7 @@ export type Database = {
           paused_reason?: string | null
           posting_verified_at?: string | null
           posting_verified_youtube_id?: string | null
-          settings?: Json
+          settings?: NonNullable<Json>
           short_seconds?: number
           short_time?: string
           timezone?: string
@@ -297,7 +303,7 @@ export type Database = {
           paused_reason?: string | null
           posting_verified_at?: string | null
           posting_verified_youtube_id?: string | null
-          settings?: Json
+          settings?: NonNullable<Json>
           short_seconds?: number
           short_time?: string
           timezone?: string
@@ -340,6 +346,7 @@ export type Database = {
           workspace_id: string
           youtube_id: string | null
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           error?: string | null
@@ -419,6 +426,7 @@ export type Database = {
           lease_owner: string | null
           lease_until: string | null
         }
+        ComputedFields: never
         Insert: {
           key: string
           last_checked_at?: string | null
@@ -443,6 +451,7 @@ export type Database = {
           user_id: string
           video_id: string
         }
+        ComputedFields: never
         Insert: {
           expires_at: string
           holder: string
@@ -466,15 +475,16 @@ export type Database = {
       videos: {
         Row: {
           created_at: string
-          data: Json
+          data: NonNullable<Json>
           file_path: string | null
           id: string
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          data: Json
+          data: NonNullable<Json>
           file_path?: string | null
           id: string
           updated_at?: string
@@ -482,7 +492,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
-          data?: Json
+          data?: NonNullable<Json>
           file_path?: string | null
           id?: string
           updated_at?: string
@@ -497,6 +507,7 @@ export type Database = {
           name: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -522,6 +533,7 @@ export type Database = {
           user_id: string
           workspace_id: string
         }
+        ComputedFields: never
         Insert: {
           auto_reply?: boolean
           channel_id?: string | null
@@ -563,6 +575,7 @@ export type Database = {
           video_id: string | null
           workspace_id: string | null
         }
+        ComputedFields: never
         Insert: {
           author?: string | null
           comment?: string | null
@@ -684,8 +697,14 @@ export type Database = {
         }
         Returns: boolean
       }
-      ensure_default_workspace: { Args: never; Returns: string }
-      expire_render_jobs: { Args: never; Returns: undefined }
+      ensure_default_workspace: {
+        Args: Record<PropertyKey, never>
+        Returns: string
+      }
+      expire_render_jobs: {
+        Args: Record<PropertyKey, never>
+        Returns: undefined
+      }
       handoff_generation_job: {
         Args: {
           p_fence: number
@@ -751,6 +770,10 @@ export type Database = {
           owner_id: string
           review_hash: string
         }
+        Returns: boolean
+      }
+      resume_generation_job: {
+        Args: { p_job: string; p_new_hash: string; p_user: string }
         Returns: boolean
       }
       retry_generation_step: {

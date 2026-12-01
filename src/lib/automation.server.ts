@@ -1,6 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
-import { automationRunAllowed, automationUploadTiming, dueAutomationSlots, youtubeScheduledStatus } from './automation';
+import { automationPostExpired, automationRunAllowed, automationUploadTiming, dueAutomationSlots } from './automation';
 import { digest } from './generation-runner.server';
 import { startGenerationWorker } from './generation-dispatch.server';
 import { refreshAccess, startUpload } from './youtube.server';
@@ -14,13 +14,15 @@ export function automationReadiness(_privateTest = false) {
   return { ready: true, reason: null };
 }
 
-export async function pauseAutomation(db: Db, run: Pick<Run, 'id' | 'workspace_id'>, message: string) {
+/** Stops one daily run. Only `schedule` (a YouTube problem the owner must fix) also pauses future days;
+ * a failed generation, render or start never blocks tomorrow's video. */
+export async function pauseAutomation(db: Db, run: Pick<Run, 'id' | 'workspace_id'>, message: string, scope: 'run' | 'schedule' = 'run') {
   const reason = message.slice(0, 1500);
   const { data: current, error: readError } = await db.from('video_automation_runs').select('private_test').eq('id', run.id).single();
   if (readError || !current) throw Error('Could not verify which automation run needs pausing');
   const [{ error: e1 }, { error: e2 }] = await Promise.all([
     db.from('video_automation_runs').update({ status: 'paused', error: reason, lease_until: null, updated_at: new Date().toISOString() }).eq('id', run.id).in('status', ['generating', 'uploading']),
-    current.private_test ? Promise.resolve({ error: null }) : db.from('video_automation').update({ paused_reason: reason, updated_at: new Date().toISOString() }).eq('workspace_id', run.workspace_id),
+    current.private_test || scope === 'run' ? Promise.resolve({ error: null }) : db.from('video_automation').update({ paused_reason: reason, updated_at: new Date().toISOString() }).eq('workspace_id', run.workspace_id),
   ]);
   if (e1 || e2) throw Error('Could not save the automation pause; no additional work was started');
 }
@@ -156,8 +158,8 @@ export async function advanceAutomationUpload(db: Db, generationId: string, owne
   if (v.status === 'failed' || ['failed', 'cancelled'].includes(v.hostedRender?.status ?? '')) {
     await pauseAutomation(db, run, v.error ?? 'Daily video rendering failed; saved inputs are safe'); return { status: 'paused', error: v.error };
   }
-  if (Date.parse(run.publish_at) <= Date.now()) {
-    await db.from('video_automation_runs').update({ status: 'missed', error: 'The video was not ready before its posting time; no late post was made.', updated_at: new Date().toISOString() }).eq('id', run.id);
+  if (!run.private_test && !run.upload_url && automationPostExpired(run.publish_at)) {
+    await db.from('video_automation_runs').update({ status: 'missed', error: 'The video was not ready within 6 hours of its posting time; it stays in your library.', updated_at: new Date().toISOString() }).eq('id', run.id);
     return { status: 'missed' };
   }
   if (v.status !== 'done' || !video.file_path) return { status: 'waiting' };
@@ -182,8 +184,8 @@ export async function advanceAutomationUpload(db: Db, generationId: string, owne
       total = Number(head.headers.get('content-length'));
       if (!head.ok || !Number.isSafeInteger(total) || total <= 0) throw Error('The finished video size could not be verified');
       await update({ status: 'uploading', upload_size: total, upload_mime: 'video/mp4' });
-      if (!run.private_test) youtubeScheduledStatus(run.publish_at);
-      url = uploadAddress(await startUpload(access, { title: v.title ?? 'History video', description: v.description ?? '', tags: [v.input?.topic ?? 'history', 'history facts'], privacy: 'private', short: run.format === 'short', size: total, mime: 'video/mp4', origin: 'https://sooha.io', ...automationUploadTiming(run.private_test, run.publish_at) }));
+      const timing = automationUploadTiming(run.private_test, run.publish_at);
+      url = uploadAddress(await startUpload(access, { title: v.title ?? 'History video', description: v.description ?? '', tags: [v.input?.topic ?? 'history', 'history facts'], short: run.format === 'short', size: total, mime: 'video/mp4', origin: 'https://sooha.io', ...timing }));
       await update({ upload_url: url });
     }
     if (!total || total <= 0) throw Error('Saved upload size is missing');
@@ -191,7 +193,7 @@ export async function advanceAutomationUpload(db: Db, generationId: string, owne
       const body = await response.json() as { id?: string };
       if (!body.id) throw Error('YouTube completed the upload without a video ID');
       const { data: current } = await db.from('video_automation').select('enabled,paused_reason').eq('workspace_id', run.workspace_id).single();
-      if (!current || !automationRunAllowed(run.private_test, current.enabled, current.paused_reason) || Date.parse(run.publish_at) <= Date.now()) {
+      if (!current || !automationRunAllowed(run.private_test, current.enabled, current.paused_reason)) {
         await keepPrivate(access, body.id);
         await update({ status: 'cancelled', youtube_id: body.id, lease_until: null });
         return { status: 'cancelled' };
@@ -215,14 +217,13 @@ export async function advanceAutomationUpload(db: Db, generationId: string, owne
     // Recheck immediately before writing bytes: turning off stops an in-progress upload as well.
     const { data: allowed } = await db.from('video_automation').select('enabled,paused_reason').eq('workspace_id', run.workspace_id).single();
     if (!allowed || !automationRunAllowed(run.private_test, allowed.enabled, allowed.paused_reason)) return { status: 'paused' };
-    if (Date.parse(run.publish_at) <= Date.now()) return { status: 'missed' };
     const uploaded = await fetch(uploadAddress(url), { method: 'PUT', redirect: 'manual', headers: { Authorization: `Bearer ${access}`, 'Content-Type': 'video/mp4', 'Content-Length': String(bytes.byteLength), 'Content-Range': `bytes ${offset}-${last}/${total}` }, body: bytes });
     if (uploaded.ok) return finish(uploaded);
     if (uploaded.status === 308) { await update({ upload_offset: last + 1, lease_until: null }); return { status: 'continue' }; }
     if (uploaded.status === 429 || uploaded.status >= 500) { await update({ lease_until: null }); return { status: 'waiting' }; }
     throw Error(`YouTube upload was stopped [${uploaded.status}]`);
   } catch (e) {
-    await pauseAutomation(db, run, e instanceof Error ? e.message : 'Scheduled upload needs review');
+    await pauseAutomation(db, run, e instanceof Error ? e.message : 'Scheduled upload needs review', 'schedule');
     return { status: 'paused', error: e instanceof Error ? e.message : 'Scheduled upload needs review' };
   }
 }

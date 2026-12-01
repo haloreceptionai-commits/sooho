@@ -53,8 +53,15 @@ export function dueAutomationSlots(config: Pick<AutomationConfig, 'enabled' | 'f
   return automationSlots(config, now).filter(s => Date.parse(s.generateAt) <= now && now < Date.parse(s.generateAt) + 10 * 60000 && now < Date.parse(s.publishAt));
 }
 export function automationEngine(format: 'short' | 'long') { return format === 'short' ? 'advanced' as const : 'own' as const; }
-export function automationUploadTiming(privateTest: boolean, publishAt: string): { publishAt?: string } {
-  return privateTest ? {} : { publishAt };
+/** Owner's choice (Dec 1 2026): generation starts 1 hour early; a video that finishes late is posted as soon as it is ready, within this window. */
+export const LATE_POST_WINDOW_MS = 6 * 60 * 60 * 1000;
+export function automationUploadTiming(privateTest: boolean, publishAt: string, now = Date.now()): { publishAt?: string; privacy: 'private' | 'public' } {
+  if (privateTest) return { privacy: 'private' };
+  // YouTube needs a future publish time; anything at or past the posting time goes public right away.
+  return Date.parse(publishAt) > now + 2 * 60_000 ? { publishAt, privacy: 'private' } : { privacy: 'public' };
+}
+export function automationPostExpired(publishAt: string, now = Date.now()) {
+  return now > Date.parse(publishAt) + LATE_POST_WINDOW_MS;
 }
 export function automationRunAllowed(privateTest: boolean, enabled: boolean, pausedReason: string | null | undefined) {
   return (privateTest || enabled) && !pausedReason;

@@ -34,6 +34,7 @@ import { describeWeak } from '@/lib/documentary/boredom';
 import type { AiScenePlan } from '@/lib/documentary/types';
 
 import { assertVideoEngine, isAdvancedEngine, usesCartoonWorker } from "./video-engines";
+import { backgroundSupported } from './generation-policy';
 import { ensureAnimalCast, paintAdvancedCards, placeObjectCards } from "@/lib/advanced-cards";
 import { claimStep, type StepClaim } from "@/lib/step-lock";
 import { applyStaging } from "@/lib/advanced-staging";
@@ -147,7 +148,8 @@ export async function runVideo(id: string, input: VideoInput) {
   if (prior?.generationJob) return;
   if (!prior?.scriptCheckpoint && !prior?.cartoonCheckpoint && !prior?.assemblyCheckpoint && !prior?.seedanceCheckpoint) {
     try {
-      const rollout = await backgroundGenerationEnabled();
+      // Supported videos are made by the background service so a closed or sleeping tab never stalls them.
+      const rollout = backgroundSupported(input) ? await backgroundGenerationEnabled() : { enabled: false };
       if (rollout.enabled) {
         await flushVideo(id);
         const job = await startBackgroundGeneration({ data: { videoId: id, settings: getState().settings } });
