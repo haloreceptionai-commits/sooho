@@ -1032,11 +1032,11 @@ export async function checkAiImageOperation(data: { image: string; sheet?: strin
   const people = !!(data.sheet && data.cast);
   const res = await azure(`${safeName(data.deployment)}/chat/completions`, {
     messages: [
-      { role: 'system', content: 'You quality-check pictures for a 2D webcomic video. Report readable text or lettering anywhere (words, letters, numbers, signs, captions, watermarks; unreadable scribbles and screen glow without letters are fine). When a reference sheet is given, also score 0-10 how closely the characters in the picture match it (same face, hair, outfit colours, proportions; 10 = identical).' },
+      { role: 'system', content: 'You quality-check pictures for a 2D webcomic video. Report any text or lettering anywhere (words, letters, numbers, shop signs, labels, captions, watermarks), including misspelled or partly readable words; only abstract scribbles with no letter shapes and screen glow are fine. When a reference sheet is given, also score 0-10 how closely the characters in the picture match it (same face, hair, outfit colours, proportions; 10 = identical).' },
       { role: 'user', content: [
         { type: 'text', text: people ? `Characters expected: ${data.cast.slice(0, 600)}. Image 1 = reference sheet, image 2 = picture to check. Reply JSON {"text": bool, "what": "text you can read or empty", "score": 0-10, "issue": "what differs or empty"}.` : 'Reply JSON {"text": bool, "what": "text you can read or empty", "score": 10, "issue": ""}.' },
         ...(people ? [{ type: 'image_url', image_url: { url: `data:image/jpeg;base64,${data.sheet}`, detail: 'low' } }] : []),
-        { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${data.image}`, detail: 'low' } },
+        { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${data.image}`, detail: 'high' } },
       ] },
     ],
     max_completion_tokens: 2000, reasoning_effort: effortFor(data.deployment, 'none'),
