@@ -225,7 +225,7 @@ export async function flushVideo(id: string) {
     for (const [index, run] of Object.entries(remote?.seedanceClips ?? {})) clips[index] = { ...clips[index], ...run };
     data = { ...v, seedanceClips: clips };
   }
-  const { error } = await supabase.from("videos").upsert({ id: v.id, data: data as unknown as Json, updated_at: new Date().toISOString() });
+  const { error } = await supabase.from("videos").upsert({ id: v.id, data: data as unknown as NonNullable<Json>, updated_at: new Date().toISOString() });
   if (error) console.warn("Cloud sync failed", error.message);
 }
 

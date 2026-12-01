@@ -43,7 +43,7 @@ export async function submitDocumentaryOperation({ data, context }: { data: Docu
   const tokenHash = await digest(token);
   const outputPath = `${context.userId}/${data.videoId}/generation-output/${crypto.randomUUID()}.mp4`;
   const manifest = documentaryManifest(data);
-  const { data: job, error } = await supabaseAdmin.from('render_jobs').insert({ video_id: data.videoId, user_id: context.userId, token_hash: tokenHash, expires_at: new Date(Date.now() + DOC_LIFETIME_MS).toISOString(), manifest: manifest as unknown as Json, output_path: outputPath }).select('id,user_id,video_id,manifest,output_path').single();
+  const { data: job, error } = await supabaseAdmin.from('render_jobs').insert({ video_id: data.videoId, user_id: context.userId, token_hash: tokenHash, expires_at: new Date(Date.now() + DOC_LIFETIME_MS).toISOString(), manifest: manifest as unknown as NonNullable<Json>, output_path: outputPath }).select('id,user_id,video_id,manifest,output_path').single();
   if (error || !job) {
     const { data: claimed } = await context.supabase.from('render_jobs').select('id,status').eq('video_id', data.videoId).order('created_at', { ascending: false }).limit(1).maybeSingle();
     if (claimed) return { id: claimed.id, status: claimed.status };

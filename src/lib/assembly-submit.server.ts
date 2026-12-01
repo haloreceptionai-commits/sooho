@@ -27,7 +27,7 @@ export const submitHostedRenderOperation = async ({ data, context }: { data: z.i
     const record = video.data as Record<string, Json>;
     const portrait = (record["input"] as Record<string, Json>)?.["format"] === "short";
     const manifest = { ...data, width: portrait ? 1080 : 1920, height: portrait ? 1920 : 1080 };
-    const { data: job, error: claimError } = await supabaseAdmin.from("render_jobs").insert({ video_id: data.videoId, user_id: context.userId, token_hash: tokenHash, expires_at: new Date(Date.now() + RENDER_LIFETIME_MS).toISOString(), manifest: manifest as unknown as Json, output_path: outputPath }).select("id").single();
+    const { data: job, error: claimError } = await supabaseAdmin.from("render_jobs").insert({ video_id: data.videoId, user_id: context.userId, token_hash: tokenHash, expires_at: new Date(Date.now() + RENDER_LIFETIME_MS).toISOString(), manifest: manifest as unknown as NonNullable<Json>, output_path: outputPath }).select("id").single();
     if (claimError || !job) {
       const { data: claimed } = await context.supabase.from("render_jobs").select("id,status").eq("video_id", data.videoId).order("created_at", { ascending: false }).limit(1).maybeSingle();
       if (claimed) return { id: claimed.id, status: claimed.status };

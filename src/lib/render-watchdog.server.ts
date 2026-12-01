@@ -67,7 +67,7 @@ async function restart(db: Db, job: Job, mode: RenderMode, recovery: Recovery, p
   const key = cartoonInputKey(job.id, mode);
   const next: Recovery = { attempts: (recovery.attempts ?? 0) + 1, lastParts: parts, claimedAt: Date.now(), inputKey: key };
   // Atomic claim: only the caller that swaps this exact token/run may start the next machine; the old token stops working.
-  const { data: claimed } = await db.from('render_jobs').update({ token_hash: tokenHash, run_id: `pending:${mode}`, recovery: next as unknown as Json }).eq('id', job.id).eq('token_hash', job.token_hash).in('status', ACTIVE).select('id');
+  const { data: claimed } = await db.from('render_jobs').update({ token_hash: tokenHash, run_id: `pending:${mode}`, recovery: next as unknown as NonNullable<Json> }).eq('id', job.id).eq('token_hash', job.token_hash).in('status', ACTIVE).select('id');
   if (!claimed?.length) return;
   let input: Record<string, unknown>;
   if (documentary) {
