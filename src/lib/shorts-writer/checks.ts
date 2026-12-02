@@ -12,12 +12,16 @@ export function budget(sec: number) {
 export const wordCount = (t: string) => t.split(/\s+/).filter(Boolean).length;
 const norm = (t: string) => t.toLowerCase().replace(/[’']/g, "'").replace(/[^a-z0-9' ]/g, " ").replace(/\s+/g, " ").trim();
 
+const SOFT_OPENER = /^["'“]?(in (the )?(\d|early|late|ancient|medieval|year)|back in|once( upon)?|this is|here'?s|here is|meet|there (was|were|is|are)|it was|it all|during|imagine|ever|have you|picture this|so,|now,|today|what if|throughout|long ago|years ago|\d{3,4}\b)/i;
+
 export function hookIssues(hook: string): string[] {
   const out: string[] = [];
   const n = wordCount(hook);
   if (n < 8 || n > 12) out.push(`hook is ${n} words (needs 8-12)`);
   if (/\?\s*["'”]?\s*$/.test(hook.trim())) out.push("hook is a question");
   if (/\bdid you know\b/i.test(hook)) out.push('hook uses "Did you know"');
+  // A warm-up opener spends the first second on nothing; the strange subject must be the first thing heard.
+  if (SOFT_OPENER.test(hook.trim())) out.push('hook opens with a warm-up instead of the strange subject');
   return out;
 }
 

@@ -4,6 +4,8 @@ import { aiImageStoryboardOperation, checkAiImageOperation, generateImageOperati
 import { splitImageBeats, mayRepaint } from './image-beats';
 import { AI_IMAGE_STYLE } from './styles';
 import { speakable } from './story-v2';
+import { validateSoundCues, type SavedSoundCue } from './sound-cues';
+import { preserveGenerationCheckpoint } from './generation-checkpoint';
 
 export interface AiImageAPI {
   step<T>(key: string, identity: string, fn: () => Promise<T>): Promise<T>;
@@ -35,7 +37,7 @@ async function settleAll<T>(jobs: Promise<T>[]): Promise<T[]> {
   return out.map(r => (r as PromiseFulfilledResult<T>).value);
 }
 
-/** AI Image Video: Adam narration, word-timed comic pictures in one locked house style, every paid step checkpointed. */
+/** AI Image Video: the owner's saved narrator voice, ElevenLabs sound effects on the words that name them, word-timed comic pictures in one locked house style, every paid step checkpointed. */
 export async function backgroundAiImage(script: ScriptCheckpoint, input: { topic: string; durationSec: number }, settings: Settings, api: AiImageAPI): Promise<SeedanceCheckpoint> {
   const { plan } = script;
   const spoken = plan.scenes.map(sc => ({ ...sc, narration: speakable(sc.narration.trim()) }));
@@ -43,8 +45,8 @@ export async function backgroundAiImage(script: ScriptCheckpoint, input: { topic
   if (!beats.length) throw Error('The script has no spoken lines to picture');
   const text = beats.map(b => b.narration).join(' ');
   const voicePath = await api.step('voice/ai-image', text, async () => {
-    await api.up({ stage: 'voice', progress: 13, detail: 'Recording the Adam narration…' });
-    const take = await generateVoiceOperation({ data: { text, voice: 'adam', deployment: settings.ttsDeployment, style: 'ai-image' } });
+    await api.up({ stage: 'voice', progress: 13, detail: 'Recording the narration…' });
+    const take = await generateVoiceOperation({ data: { text, voice: 'owner', deployment: settings.ttsDeployment, style: 'ai-image' } });
     return api.asset('voice-ai-image.mp3', take.audio, take.engine === 'elevenlabs' ? 'audio/mpeg' : 'audio/wav');
   });
 
@@ -70,13 +72,17 @@ export async function backgroundAiImage(script: ScriptCheckpoint, input: { topic
     sheet = await api.read(sheetPath);
   }
 
+  const soundCues = settings.soundEffects ? await aiImageSounds(beats.map(b => b.narration), input.topic, settings, api) : [];
+
   const quality = settings.imageQuality === 'high' ? 'high' : 'medium';
   const images: string[] = [];
   let repaints = 0, matched = 0, checked = 0;
   const specs = beats.map((beat, i) => {
     const shot = shots.get(i) ?? { visual: beat.image_prompt, cast: [] };
     const who = cast.filter(c => shot.cast.includes(c.name)).map(c => `${c.name}: ${c.look}`).join('; ');
-    const prompt = `${shot.visual} The narrator is saying: "${beat.narration}". Vertical 9:16 composition with the main subject in the middle band, nothing important at the very top or bottom edge.`;
+    // The first picture sells the hook: the scroller decides in under two seconds.
+    const opening = i === 0 ? ' OPENING SHOT OF THE VIDEO: the single most striking, dramatic image of the story, close and bold, strongest light-dark contrast, a frozen moment of danger or surprise that makes a scroller stop.' : '';
+    const prompt = `${shot.visual}${opening} The narrator is saying: "${beat.narration}". Vertical 9:16 composition with the main subject in the middle band, nothing important at the very top or bottom edge.`;
     return { i, who, prompt };
   });
   const paint = (s: { prompt: string; who: string }, extra: string) => paintWithBackoff(() => generateImageOperation({ data: { prompt: `${s.prompt}${extra}`.slice(0, 3000), aspect: 'portrait', deployment: settings.imageDeployment, quality, style: AI_IMAGE_STYLE, cast: s.who, ...(s.who && sheet ? { reference: sheet } : {}) } }));
@@ -122,5 +128,31 @@ export async function backgroundAiImage(script: ScriptCheckpoint, input: { topic
   return {
     plan: { ...plan, scenes: beats }, gate: script.gate, report: script.report, hookType: script.hookType,
     continuity: checked ? matched / checked : 1, images, voice: [{ path: voicePath, scenes: beats.map((_, k) => k) }],
+    ...(soundCues.length ? { soundCues } : {}),
   };
+}
+
+/** Plans and makes the ElevenLabs sound effects; each file is saved as it finishes and reused on retry.
+ * Sound is an extra: if ElevenLabs refuses, the video continues with the built-in foley instead of failing. */
+async function aiImageSounds(lines: string[], topic: string, settings: Settings, api: AiImageAPI): Promise<SavedSoundCue[]> {
+  try {
+    const { planSoundCues, generateSoundEffect } = await import('./sound-cues.server');
+    const cues = await api.step('ai-image/sfx-plan', JSON.stringify(lines), async () => {
+      await api.up({ stage: 'images', progress: 19, detail: 'Choosing the sound effects…' });
+      return validateSoundCues(await planSoundCues({ beats: lines.map((text, i) => ({ i, text })), topic, deployment: settings.scriptDeployment }), lines);
+    });
+    if (!cues.length) return [];
+    return await api.step('ai-image/sfx', JSON.stringify(cues), async () => {
+      await api.up({ stage: 'images', progress: 19, detail: `Making ${cues.length} sound effect${cues.length > 1 ? 's' : ''}…` });
+      return settleAll(cues.map(async (c, n) => {
+        const key = `sfx-${n}.mp3`;
+        const path = await api.saved(key) ?? await api.asset(key, Buffer.from(await generateSoundEffect(c.sound, c.seconds)).toString('base64'), 'audio/mpeg');
+        return { path, scene: c.beat, word: c.word, gain: c.beat === 0 ? 0.8 : 0.65 };
+      }));
+    });
+  } catch (error) {
+    preserveGenerationCheckpoint(error);
+    console.error('AI Image Video sound effects skipped:', error instanceof Error ? error.message : error);
+    return [];
+  }
 }

@@ -53,10 +53,10 @@ export async function hooksOp(d: { topic: string; facts: Fact[]; spine: Spine; d
 }
 
 export async function pickHookOp(d: { hooks: string[]; spine: Spine; deployment: string; topic?: string }) {
-  return azureJson<{ index: number; reason: string }>(d.deployment,
-    `You are a YouTube Shorts editor. Pick the ONE hook that most makes a cold viewer need the next sentence, is clearest on first listen with zero context (plain full sentence, no jargon, no clipped semicolon halves), and does not give away the answer. Compare against the gold hooks ${goldHooksFor(d.topic).map(h => `"${h}"`).join(" and ")} Return its 0-based index.`,
+  return azureJson<{ index: number; reason: string; power: number }>(d.deployment,
+    `You are a ruthless YouTube Shorts editor. A cold viewer hears ONLY the first sentence and decides in under two seconds whether to keep watching. Pick the ONE hook with the most stopping power: the shock lands in the first three words, there are real stakes (death, war, money, a secret, a country fooled), it sets two concrete clashing things against each other, it is a plain full sentence a stranger understands on first listen (no jargon, no clipped semicolon halves), and it does not give away the answer. Compare against the gold hooks ${goldHooksFor(d.topic).map(h => `"${h}"`).join(" and ")}, which score 9-10. power = how hard the chosen hook stops a scroller, 1-10, judged strictly against those gold hooks (a hook that opens with a date, a warm-up or a vague category scores 6 or lower). Return its 0-based index.\n\n${HOOK_PLAYBOOK}`,
     `SPINE:\n${JSON.stringify(d.spine)}\nHOOKS:\n${d.hooks.map((h, i) => `${i}: ${h}`).join('\n')}`,
-    'hook_pick', obj({ index: N, reason: S }), 'Hook picker', 'none');
+    'hook_pick', obj({ index: N, reason: S, power: N }), 'Hook picker', 'low');
 }
 
 export async function scriptOp(d: { topic: string; facts: Fact[]; spine: Spine; hook: string; durationSec: number; deployment: string; kid?: boolean }) {

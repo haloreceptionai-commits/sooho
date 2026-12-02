@@ -16,6 +16,8 @@ export const renderRequest = z.object({
     hookType: z.string().max(100), continuity: z.number().min(0).max(1),
     images: z.array(assetPath).min(1).max(3000),
     voice: z.array(z.object({ path: assetPath, scenes: sceneIndices })).min(1).max(500),
+    /** AI Image Video: ElevenLabs effects placed on a measured spoken word. */
+    soundCues: z.array(z.object({ path: assetPath, scene: z.number().int().min(0).max(3000), word: z.number().int().min(0).max(200), gain: z.number().min(0).max(1.5) })).max(20).optional(),
   }),
   clips: z.array(z.object({ path: assetPath, scenes: sceneIndices })).max(500).default([]),
   captions: z.boolean(), sfx: z.boolean(),
@@ -30,6 +32,11 @@ export interface HostedRenderRequest {
   captions: boolean;
   sfx: boolean;
   look?: 'ai-image';
+}
+
+/** Every saved file the assembly machine must download; one list so no path can miss its grant. */
+export function renderAssetPaths(data: { checkpoint: { images: string[]; voice: { path: string }[]; soundCues?: { path: string }[] | undefined }; clips: { path: string }[] }) {
+  return [...data.checkpoint.images, ...data.checkpoint.voice.map(v => v.path), ...(data.checkpoint.soundCues ?? []).map(c => c.path), ...data.clips.map(v => v.path)];
 }
 
 /** Every media grant stays inside this owner's exact video folder. */

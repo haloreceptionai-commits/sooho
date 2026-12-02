@@ -145,6 +145,13 @@ export const HOOK_PLAYBOOK = `HOOK PLAYBOOK. The first spoken sentence decides e
 4. BIG NUMBER, TINY CAUSE: [huge number or scale] because of [small thing]. "One missing nail cost a king his kingdom."
 5. ROLE REVERSAL: [the powerful] lost to [the unlikely]. "The Australian army went to war against birds, and lost."
 6. TIME BOMB: [it] [failed] [absurdly fast]. "The most expensive warship in Sweden sank before it left the harbor."
+HOOK POWER (what separates a 3/10 hook from a 10/10 one):
+- The first three words already carry the shock: the strangest noun, the biggest number or the most extreme verb. "Two thousand burning oxen" beats "One night in 217 BC".
+- Real stakes a viewer feels in the gut: death, war, prison, a fortune, a secret, a betrayal, a country fooled. Name them plainly.
+- One hard contrast between two concrete things the viewer can picture (a gift / a spy; a navy / some birds; syrup / twenty-one deaths).
+- A strong past-tense action verb (killed, fooled, sank, stole, burned, buried, tricked), never "was involved in", "had", "became known".
+- No warm-up before the subject: never open with "In 1925", "Back in", "Once", "This is", "Meet", "There was", "During", "Imagine", "Ever".
+- BAD -> GOOD: "In 1919, a tank in Boston had a problem." -> "A wave of molasses killed twenty-one people in Boston." / "This is the story of a strange Soviet gift." -> "A gift with no battery spied on America for seven years."
 HOOK RULES: 8-12 words. The strangest noun or number lands in the first five words. One plain sentence, never a question, never a warm-up ("Did you know", "Imagine", "In 1925,"). A concrete number or a named person or place. A verb that can be SHOWN. It must open a gap in the viewer's mind (how? why?) and NEVER give the reason. Test: would a stranger who sees only this sentence stop scrolling and say "wait, what?"`;
 
 export const RETENTION = `RETENTION RULES (a viewer decides in 2 seconds, then again every 5-8 seconds):

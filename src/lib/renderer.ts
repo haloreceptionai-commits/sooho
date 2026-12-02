@@ -477,7 +477,10 @@ async function prepareTimeline(actx: BaseAudioContext, scenes: RenderScene[], vo
 type Timeline = Awaited<ReturnType<typeof prepareTimeline>>;
 
 /** Narration, ducked music bed and foley on any audio context (live or offline). Returns the music bus for step scheduling. */
-function buildMix(actx: BaseAudioContext, out: AudioNode, t0: number, scenes: RenderScene[], T: Timeline, sfx: boolean) {
+/** A real recorded effect (AI Image Video's ElevenLabs sounds) on one spoken word. */
+export interface RealSound { scene: number; word: number; buf: AudioBuffer; gain: number }
+
+function buildMix(actx: BaseAudioContext, out: AudioNode, t0: number, scenes: RenderScene[], T: Timeline, sfx: boolean, real: RealSound[] = []) {
   const { chunks, voiceGain, total, tl, shots, revealAt, payoffIdx } = T;
   const master = actx.createDynamicsCompressor();
   master.threshold.value = -10; master.knee.value = 6; master.ratio.value = 12; master.attack.value = 0.003; master.release.value = 0.15;
@@ -505,14 +508,29 @@ function buildMix(actx: BaseAudioContext, out: AudioNode, t0: number, scenes: Re
       musicLp.frequency.exponentialRampToValueAtTime(350, t0 + revealAt - 0.1);
       musicLp.frequency.exponentialRampToValueAtTime(18000, t0 + revealAt + 0.6);
     }
+    const cued = new Set(real.map((r) => r.scene));
     scenes.forEach((sc, i) => {
       const at = t0 + tl[i]!.start;
       if (i > 0 && shots.some((s) => s.scene === i && s.punch)) playSfx(actx, sfxBus, "whoosh", at - 0.12);
+      if (cued.has(i)) return;
       if (sc.sfx && sc.sfx !== "none") playSfx(actx, sfxBus, sc.sfx === "crash" ? "splash" : sc.sfx, at + 0.05);
       if (sc.sfx === "crash") playSfx(actx, sfxBus, "boom", at + 0.05);
     });
-    // sound on the spoken word: "spray" -> spray hiss, "crash" -> crash, ...
-    for (const cue of wordSoundCues(tl.flatMap((x) => x.words))) playSfx(actx, wordSfx, cue.kind === "crash" ? "splash" : cue.kind, t0 + cue.at);
+    if (real.length) {
+      // Recorded effects land on the measured onset of the word that names them; the synthesized word sounds step aside.
+      const realBus = actx.createGain(); realBus.gain.value = 0.55; realBus.connect(master);
+      for (const r of real) {
+        const sc = tl[r.scene];
+        if (!sc) continue;
+        const at = sc.words[r.word]?.t0 ?? sc.start;
+        const g = actx.createGain(); g.gain.value = r.gain; g.connect(realBus);
+        const src = actx.createBufferSource(); src.buffer = r.buf; src.connect(g);
+        src.start(t0 + Math.max(0, at - 0.03));
+      }
+    } else {
+      // sound on the spoken word: "spray" -> spray hiss, "crash" -> crash, ...
+      for (const cue of wordSoundCues(tl.flatMap((x) => x.words))) playSfx(actx, wordSfx, cue.kind === "crash" ? "splash" : cue.kind, t0 + cue.at);
+    }
     if (payoffIdx >= 0) {
       const pa = t0 + tl[payoffIdx]!.start;
       playSfx(actx, sfxBus, "whoosh", pa - 0.5);
@@ -536,14 +554,16 @@ export function allHeld(scenes: { camera: string }[], clips?: unknown[]) {
  * an exact cut list, so the encoder places each original image for its precise spoken span (no recorder drift, no
  * canvas recompression, pin-sharp pictures).
  */
-export async function renderStillCuts(scenes: { text: string; sfx: string; camera: Camera; mood: "tension" | "reveal"; beat?: string }[], voice: VoiceChunk[], o: Omit<RenderOptions, "clips" | "onProgress">) {
+export async function renderStillCuts(scenes: { text: string; sfx: string; camera: Camera; mood: "tension" | "reveal"; beat?: string }[], voice: VoiceChunk[], o: Omit<RenderOptions, "clips" | "onProgress"> & { sounds?: { scene: number; word: number; audio: ArrayBuffer; gain: number }[] }) {
   if (voice.some(v => !v.alignment)) throw new Error('Sticky still cuts require measured speech timing');
   const rs = scenes as RenderScene[];
   const SR = 48000;
   const probe = new OfflineAudioContext(1, 1, SR);
   const T = await prepareTimeline(probe, rs, voice, o);
   const off = new OfflineAudioContext(2, Math.ceil((T.total + 0.05) * SR), SR);
-  const { musicBus } = buildMix(off, off.destination, 0, rs, T, o.sfx);
+  const real: RealSound[] = [];
+  for (const snd of o.sfx ? o.sounds ?? [] : []) real.push({ scene: snd.scene, word: snd.word, gain: snd.gain, buf: await off.decodeAudioData(snd.audio.slice(0)) });
+  const { musicBus } = buildMix(off, off.destination, 0, rs, T, o.sfx, real);
   const stepLen = 60 / 128 / 2;
   if (o.sfx) for (let k = 0; k * stepLen < T.total - 1; k++) scheduleMusic(off, musicBus, k * stepLen, k, k * stepLen >= T.revealAt ? "reveal" : "tension");
   const mix = await off.startRendering();

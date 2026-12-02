@@ -735,6 +735,8 @@ export interface SeedanceCheckpoint {
   continuity: number;
   images: string[];
   voice: { path: string; scenes: number[] }[];
+  /** AI Image Video only: saved ElevenLabs effects, each placed on one spoken word of one scene. */
+  soundCues?: { path: string; scene: number; word: number; gain: number }[];
 }
 
 async function saveAssemblyAssets(id: string, plan: Plan, scenes: RenderScene[], voice: VoiceChunk[], meta: Omit<SeedanceCheckpoint, "plan" | "images" | "voice">): Promise<SeedanceCheckpoint> {

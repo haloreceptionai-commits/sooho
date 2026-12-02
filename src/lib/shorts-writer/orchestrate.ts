@@ -9,7 +9,7 @@ export interface WriterCalls {
   spine(facts: Fact[], avoid: Spine[]): Promise<Spine>;
   spineCheck(spine: Spine, facts: Fact[]): Promise<{ ok: boolean; broken_links: string[]; unsupported: string[] }>;
   hooks(facts: Fact[], spine: Spine, feedback?: string): Promise<HookCandidate[]>;
-  pickHook(hooks: string[], spine: Spine): Promise<{ index: number; reason: string }>;
+  pickHook(hooks: string[], spine: Spine): Promise<{ index: number; reason: string; power?: number }>;
   script(facts: Fact[], spine: Spine, hook: string): Promise<{ lines: string[] }>;
   critic(lines: string[], facts: Fact[], shareable: string[]): Promise<Critic>;
   verifyNumbers(numbers: string[], lines: string[]): Promise<{ number: string; text: string; certain: boolean }[]>;
@@ -22,6 +22,8 @@ export interface WriterResult { facts: Fact[]; rounds: WriterRound[]; lines: str
 export type Progress = (detail: string) => void | Promise<void>;
 
 const clean = (l: string) => l.replace(/\s+/g, ' ').trim();
+/** Stopping power (1-10, judged against the gold hooks) below which the hooks are rewritten once. */
+export const HOOK_POWER_MIN = 8;
 
 export function applyRewrite(lines: string[], fixes: { n: number; text: string }[], allowed: number[]): string[] {
   const ok = new Set(allowed.filter((n) => n > 1));
@@ -73,8 +75,17 @@ export async function writeShort(calls: WriterCalls, opts: { durationSec: number
       valid = hooks.filter((h) => !h.reveals_answer && !hookIssues(h.line).length);
     }
     if (!valid.length) throw new Error('No hook passed after two drafts. No voice or pictures were started.');
-    const pick = await calls.pickHook(valid.map((h) => h.line), spine);
-    const hook = clean(valid[Math.min(valid.length - 1, Math.max(0, Math.round(pick.index)))]!.line);
+    const choose = (p: { index: number }) => clean(valid[Math.min(valid.length - 1, Math.max(0, Math.round(p.index)))]!.line);
+    let pick = await calls.pickHook(valid.map((h) => h.line), spine);
+    // A hook that would not stop a scroller gets one sharper round before any narration is written.
+    if ((pick.power ?? 10) < HOOK_POWER_MIN && hooks.length <= 10 && left() > 50_000) {
+      await say('Opening hook not strong enough — writing 10 sharper ones…');
+      const fb = `The best hook so far scored only ${pick.power}/10 for stopping power: "${choose(pick)}" (${pick.reason}). Write 10 NEW hooks that hit much harder: the shock in the first three words, real stakes (death, war, money, a secret, a country fooled), two concrete clashing things, a strong action verb, no warm-up.`;
+      hooks = [...hooks, ...await calls.hooks(facts, spine, fb)];
+      valid = hooks.filter((h) => !h.reveals_answer && !hookIssues(h.line).length);
+      pick = await calls.pickHook(valid.map((h) => h.line), spine);
+    }
+    const hook = choose(pick);
     const round: WriterRound = { spine, spineCheck: sc, hooks, hook, hookReason: pick.reason, drafts: [] };
     rounds.push(round);
     await say('Writing the narration…');

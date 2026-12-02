@@ -5,9 +5,6 @@ export const LONG_NARRATION_DIRECTION = "Keep the Charon male narrator identity:
 export const SHORT_VOICE_ID = '0QHpDjMRrhedmdJmEcp7';
 export const SHORT_VOICE_SETTINGS = { stability: 0.5, similarity_boost: 0.75, style: 0, speed: 1, use_speaker_boost: true } as const;
 
-// AI Image Video Shorts only: ElevenLabs premade "Adam", a little faster than normal (owner's choice). 3D Shorts keep SHORT_VOICE_ID.
-export const AI_IMAGE_VOICE_ID = 'pNInz6obpgDQGcFmaJgB';
-export const AI_IMAGE_VOICE_SETTINGS = { stability: 0.45, similarity_boost: 0.8, style: 0.15, speed: 1.1, use_speaker_boost: true } as const;
 
 /** Documentary chapters are read the way their music feels ("long:suspense"): the voice, the words and the take boundaries never change, only the delivery notes. */
 export const CHAPTER_DELIVERY: Record<string, string> = {
@@ -18,13 +15,14 @@ export const CHAPTER_DELIVERY: Record<string, string> = {
 };
 
 export function narrationSettings(style: string, text: string) {
-  if (style === 'ai-image') return { provider: 'elevenlabs' as const, voice: AI_IMAGE_VOICE_ID, settings: AI_IMAGE_VOICE_SETTINGS, text };
+  // AI Image Video uses the same saved voice and settings as every other Short (owner, Dec 2 2026).
+  if (style === 'ai-image') return { provider: 'elevenlabs' as const, voice: SHORT_VOICE_ID, settings: SHORT_VOICE_SETTINGS, text };
   const long = style === "long" || style.startsWith("long:");
   const direction = LONG_NARRATION_DIRECTION + (CHAPTER_DELIVERY[style.slice(5)] ?? "");
   return {
     provider: long ? 'lovable' as const : 'elevenlabs' as const,
     voice: long ? "Charon" : SHORT_VOICE_ID,
-    settings: SHORT_VOICE_SETTINGS as typeof SHORT_VOICE_SETTINGS | typeof AI_IMAGE_VOICE_SETTINGS,
+    settings: SHORT_VOICE_SETTINGS,
     text: long
       ? `${direction}: Read the following narration aloud, word for word. Narration: ${text}`
       : text,

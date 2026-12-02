@@ -75,3 +75,4 @@
 - [x] Dec 1: AI Image Video first real test Short done ("The London Beer Flood of 1814", 37.6 s, 30 pictures)
 - [x] Dec 1: AI Image Video pictures paint several at once (40 s Short took ~35 min painting one by one); every picture stays saved the moment it is made
 - [x] Dec 2: background assemblies crashed at start (custom-domain finish address); fixed, watchdog now flags stopped assemblies, "Try assembly again" button added
+- [x] Dec 2: AI Image Video uses the owner's saved voice, ElevenLabs sound effects on the spoken words, and stronger opening hooks (all Shorts)

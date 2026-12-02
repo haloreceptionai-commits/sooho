@@ -120,7 +120,9 @@ try {
       const voice = [];
       for (const [i, chunk] of m.checkpoint.voice.entries()) voice.push({ scenes: chunk.scenes, audio: await (await media(chunk.path)).arrayBuffer(), alignment: inkAlignment?.[i] });
       const plan = m.checkpoint.plan.scenes.map(sc => ({ text: sc.narration, sfx: sc.sfx, camera: sc.camera, mood: sc.mood, beat: sc.beat }));
-      const out = await renderStillCuts(plan, voice, { width: m.width, height: m.height, captions: false, sfx: m.sfx });
+      const sounds = [];
+      for (const c of m.checkpoint.soundCues ?? []) sounds.push({ scene: c.scene, word: c.word, gain: c.gain, audio: await (await media(c.path)).arrayBuffer() });
+      const out = await renderStillCuts(plan, voice, { width: m.width, height: m.height, captions: false, sfx: m.sfx, sounds });
       const posted = await fetch('/audio', { method: 'POST', body: out.wav });
       if (!posted.ok) throw new Error('Soundtrack could not be saved');
       const captions = [];

@@ -1,4 +1,4 @@
-import { renderRequest, RENDER_ACTOR, RENDER_LIFETIME_MS, validRenderAssets, type HostedRenderRequest } from "@/lib/hosted-render";
+import { renderRequest, renderAssetPaths, RENDER_ACTOR, RENDER_LIFETIME_MS, validRenderAssets, type HostedRenderRequest } from "@/lib/hosted-render";
 import type { Json } from "@/integrations/supabase/types";
 import { RENDER_CALLBACK_URL } from "@/lib/render-complete";
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -7,11 +7,11 @@ import type { z } from 'zod';
 export const submitHostedRenderOperation = async ({ data, context }: { data: z.infer<typeof renderRequest>; context: { supabase: SupabaseClient<Database>; userId: string } }) => {
     const { data: video, error } = await context.supabase.from("videos").select("data,user_id").eq("id", data.videoId).single();
     if (error || !video || video.user_id !== context.userId) throw new Error("Video not found");
-    const paths = [...data.checkpoint.images, ...data.checkpoint.voice.map(v => v.path), ...data.clips.map(v => v.path)];
+    const paths = renderAssetPaths(data);
     if (!validRenderAssets(context.userId, data.videoId, paths)) throw new Error("Invalid saved video assets");
     if (data.checkpoint.images.length !== data.checkpoint.plan.scenes.length) throw new Error("Scene images are incomplete");
     const n = data.checkpoint.plan.scenes.length;
-    if ([...data.checkpoint.voice, ...data.clips].some(c => c.scenes.some(i => i >= n))) throw new Error("Invalid scene order");
+    if ([...data.checkpoint.voice, ...data.clips].some(c => c.scenes.some(i => i >= n)) || (data.checkpoint.soundCues ?? []).some(c => c.scene >= n)) throw new Error("Invalid scene order");
     const { data: existing } = await context.supabase.from("render_jobs").select("id,status,run_id,error").eq("video_id", data.videoId).order("created_at", { ascending: false }).limit(1).maybeSingle();
     if (existing) {
       if (existing.status === "failed" || existing.status === "cancelled") throw new Error(existing.error ?? "Hosted assembly stopped; saved inputs are safe.");
@@ -84,7 +84,7 @@ export async function retryHostedRenderOperation({ videoId, context }: { videoId
   const parsed = renderRequest.safeParse(job.manifest);
   if (!parsed.success) throw new Error("This video uses a different renderer");
   const data = parsed.data;
-  const paths = [...data.checkpoint.images, ...data.checkpoint.voice.map(v => v.path), ...data.clips.map(v => v.path)];
+  const paths = renderAssetPaths(data);
   if (!validRenderAssets(context.userId, videoId, paths)) throw new Error("Invalid saved video assets");
   const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
   const token = crypto.randomUUID() + crypto.randomUUID(), tokenHash = await hashToken(token);
