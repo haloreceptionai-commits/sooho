@@ -11,6 +11,7 @@ import { submitCartoonOperation } from './cartoon-submit.server';
 import { submitHostedRenderOperation } from './assembly-submit.server';
 import { renderRequest } from './hosted-render';
 import { generationPath } from './generation-policy';
+import { uploadWithRetry } from './storage-retry';
 import { assertVideoEngine, isAdvancedEngine, isAiImageEngine } from './video-engines';
 import { backgroundAiImage } from './generation-ai-image.server';
 import { GenerationCheckpointSaved } from './generation-checkpoint';
@@ -31,7 +32,7 @@ type Job = Database['public']['Tables']['generation_jobs']['Row'];
 export async function digest(value: string) {
   return Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(value))), b => b.toString(16).padStart(2, '0')).join('');
 }
-function bytes(b64: string) { return Uint8Array.from(atob(b64), c => c.charCodeAt(0)); }
+function bytes(b64: string) { const s = atob(b64), out = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) out[i] = s.charCodeAt(i); return out; }
 
 export async function advanceGeneration(db: Client, job: Job, owner: string, fence: number) {
   const snapshot = job.request as unknown as { input: VideoInput; settings: Settings; automation?: { id: string; focus: string } };
@@ -86,8 +87,8 @@ export async function advanceGeneration(db: Client, job: Job, owner: string, fen
   }
   async function asset(key: string, b64: string, mime: string) {
     const path = generationPath(job.user_id, job.video_id, job.id, key);
-    const { error } = await db.storage.from('videos').upload(path, bytes(b64), { contentType: mime, upsert: true });
-    if (error) throw Error('Paid asset could not be saved; reconciliation is required');
+    const failed = await uploadWithRetry((p, body, o) => db.storage.from('videos').upload(p, body, o), path, bytes(b64), mime);
+    if (failed) throw Error('Paid asset could not be saved; reconciliation is required');
     return path;
   }
   const savedAsset = async (key: string) => {
@@ -105,8 +106,8 @@ export async function advanceGeneration(db: Client, job: Job, owner: string, fen
   const saveMedia = async (name: string, b64: string, mime: string) => {
     if (!/^[a-z0-9_-]{1,110}\.(png|wav|jpg)$/.test(name)) throw Error('Invalid media name');
     const path = `${job.user_id}/${job.video_id}/media/${name}`;
-    const { error } = await db.storage.from('videos').upload(path, bytes(b64), { contentType: mime, upsert: true });
-    if (error) throw Error('Paid media could not be saved; do not regenerate');
+    const failed = await uploadWithRetry((p, body, o) => db.storage.from('videos').upload(p, body, o), path, bytes(b64), mime);
+    if (failed) throw Error('Paid media could not be saved; do not regenerate');
     return path;
   };
   if (snapshot.automation) {
