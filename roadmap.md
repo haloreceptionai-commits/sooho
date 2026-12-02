@@ -72,6 +72,6 @@
 - [x] Dec 1: videos stalled at 3% and daily posts stopped — background making for new videos, Resume for paused ones, Azure timeout/safety-filter retries, one failed day no longer pauses the schedule, late daily videos post when ready (owner kept 1-hour start). Needs publishing to go live.
 - [x] Dec 1: "Axe Murders" Short reached the render stage in the background
 - [x] Dec 1: AI Image Video Shorts model (Adam voice, ~0.75 painted 9:16 pictures/s, moody ink comic look, push-in + captions), Create page option and daily automation "Short video model" choice. Assembler redeployed.
-- [ ] Dec 1: AI Image Video first real test Short (40 s) — waits on publishing and the owner's OK to spend on one test
+- [x] Dec 1: AI Image Video first real test Short done ("The London Beer Flood of 1814", 37.6 s, 30 pictures)
 - [x] Dec 1: AI Image Video pictures paint several at once (40 s Short took ~35 min painting one by one); every picture stays saved the moment it is made
 - [x] Dec 2: background assemblies crashed at start (custom-domain finish address); fixed, watchdog now flags stopped assemblies, "Try assembly again" button added
