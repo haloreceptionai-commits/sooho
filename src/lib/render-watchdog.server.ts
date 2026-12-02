@@ -98,13 +98,34 @@ async function restart(db: Db, job: Job, mode: RenderMode, recovery: Recovery, p
   }
 }
 
+const APIFY_ENDED = ['FAILED', 'ABORTED', 'TIMED-OUT'];
+const isHostedAssembly = (job: Job) => {
+  const kind = (job.manifest as Record<string, Json>)['kind'];
+  return kind !== 'cartoon' && kind !== 'documentary' && !!job.run_id && !/^(azure|pending):/.test(job.run_id);
+};
+/**
+ * An Apify assembly that crashes never calls back, so its video sat at 72% until expiry. When Apify reports the run
+ * ended without a video, mark it failed (saved pictures and voice untouched); it is not resubmitted automatically.
+ */
+async function superviseHostedAssembly(db: Db, job: Job): Promise<Decision> {
+  const key = process.env['LOVABLE_API_KEY'], connection = process.env['APIFY_API_KEY'];
+  if (!key || !connection) return { action: 'wait', why: 'Apify not connected' };
+  const res = await fetch(`https://connector-gateway.lovable.dev/apify/actor-runs/${encodeURIComponent(job.run_id!)}`, { headers: { Authorization: `Bearer ${key}`, 'X-Connection-Api-Key': connection } });
+  if (!res.ok) return { action: 'wait', why: `Apify status unavailable [${res.status}]` };
+  const status = String(((await res.json()) as { data?: { status?: string } }).data?.status ?? '');
+  if (!APIFY_ENDED.includes(status)) return { action: 'wait', why: `assembly ${status.toLowerCase() || 'unknown'}` };
+  const message = 'The assembly machine stopped before the video was saved. Your pictures and narration are safe — press Try assembly again.';
+  await db.rpc('apply_render_event', { job_id: job.id, job_token: job.token_hash, next_status: 'failed', video_patch: { status: 'failed', error: message, detail: message, hostedRender: { id: job.id, status: 'failed' } } as Json, saved_path: '' });
+  return { action: 'fail', why: `assembly ${status}`, message };
+}
+
 /** Checks every active cartoon render that has been quiet for a couple of minutes. */
 export async function superviseRenderJobs(db: Db) {
   const { data: jobs, error } = await db.from('render_jobs').select('*').in('status', ACTIVE).lt('updated_at', new Date(Date.now() - 2 * 60_000).toISOString()).order('updated_at').limit(10);
   if (error) throw Error('Render tracking unavailable');
   const results: { id: string; action: string; why: string }[] = [];
   for (const job of jobs ?? []) {
-    try { const d = await superviseCartoonJob(db, job); results.push({ id: job.id, action: d.action, why: d.why }); }
+    try { const d = isHostedAssembly(job) ? await superviseHostedAssembly(db, job) : await superviseCartoonJob(db, job); results.push({ id: job.id, action: d.action, why: d.why }); }
     catch (e) { results.push({ id: job.id, action: 'error', why: e instanceof Error ? e.message : 'unknown' }); }
   }
   return results;

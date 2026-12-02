@@ -30,3 +30,6 @@ export const cancelHostedRender = createServerFn({ method: "POST" }).middleware(
     }
     return { cancelled, stopped };
   });
+export const retryHostedRender = createServerFn({ method: "POST" }).middleware([requireSupabaseAuth])
+  .inputValidator((data: { videoId: string }) => ({ videoId: renderRequest.shape.videoId.parse(data.videoId) }))
+  .handler(async ({ data, context }) => { const { retryHostedRenderOperation } = await import('./assembly-submit.server'); return retryHostedRenderOperation({ videoId: data.videoId, context }); });

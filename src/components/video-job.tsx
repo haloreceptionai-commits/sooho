@@ -8,6 +8,7 @@ import { CartoonReviewPanel } from '@/components/cartoon-review';
 import { recoverCartoonReview, resumeApprovedCartoon, restartDeadPreflight } from '@/lib/cartoon.functions';
 import { canResumeApprovedCartoon } from '@/lib/cartoon-resume';
 import { resumeBackgroundGeneration } from '@/lib/generation.functions';
+import { retryHostedRender } from '@/lib/hosted-render.functions';
 import { useEffect, useState } from 'react';
 import { useServerFn } from '@tanstack/react-start';
 import { syncFromCloud } from '@/lib/store';
@@ -25,6 +26,7 @@ export function VideoJob({ v }: { v: Video }) {
   const recover = useServerFn(recoverCartoonReview);
   const resume = useServerFn(resumeApprovedCartoon);
   const resumeBackground = useServerFn(resumeBackgroundGeneration);
+  const retryAssembly = useServerFn(retryHostedRender);
   const [resuming, setResuming] = useState(false);
   const restartDead = useServerFn(restartDeadPreflight);
   // While a cartoon renders, the server's watchdog checks Azure: dropped or never-started machines continue
@@ -80,6 +82,7 @@ export function VideoJob({ v }: { v: Video }) {
           {approvedFailed && <Button disabled={resuming} className={`${btnOutline} px-2 py-1 text-xs text-foreground`} onClick={() => { setResuming(true); void resume({ data: { videoId: v.id } }).then(() => syncFromCloud()).catch(e => toast.error(e instanceof Error ? e.message : 'Could not resume render')).finally(() => setResuming(false)); }}><RotateCcw className="h-3 w-3" /> Resume render</Button>}
           {!approvedFailed && !v.generationJob && (!v.hostedRender || ((v.cartoonCheckpoint || v.documentaryCheckpoint) && ["failed", "cancelled"].includes(v.hostedRender.status))) && <Button className={`${btnOutline} px-2 py-1 text-xs text-foreground`} onClick={() => void runVideo(v.id, v.input)}><RotateCcw className="h-3 w-3" /> {v.seedanceCheckpoint || v.assemblyCheckpoint || v.cartoonCheckpoint || v.documentaryCheckpoint || v.scriptCheckpoint ? "Resume" : "Retry"}</Button>}
           {!approvedFailed && v.generationJob && !v.hostedRender && <Button disabled={resuming} className={`${btnOutline} px-2 py-1 text-xs text-foreground`} onClick={() => { setResuming(true); void resumeBackground({ data: { videoId: v.id } }).then(() => syncFromCloud()).catch(e => toast.error(e instanceof Error ? e.message : 'Could not resume')).finally(() => setResuming(false)); }}><RotateCcw className="h-3 w-3" /> Resume</Button>}
+          {!usesCartoonWorker(v.input.engine) && v.generationJob && v.assemblyCheckpoint && v.hostedRender?.status === 'failed' && <Button disabled={resuming} className={`${btnOutline} px-2 py-1 text-xs text-foreground`} onClick={() => { setResuming(true); void retryAssembly({ data: { videoId: v.id } }).then(() => syncFromCloud()).catch(e => toast.error(e instanceof Error ? e.message : 'Could not restart assembly')).finally(() => setResuming(false)); }}><RotateCcw className="h-3 w-3" /> Try assembly again</Button>}
           {usesCartoonWorker(v.input.engine) && ['Cloud callback unavailable', 'Owner review does not match locked inputs'].includes(v.error ?? '') && <Button className={`${btnOutline} px-2 py-1 text-xs text-foreground`} onClick={() => { void recover({ data: { videoId: v.id } }).then(() => syncFromCloud()).catch(e => toast.error(e instanceof Error ? e.message : 'Could not recover preview')); }}><RotateCcw className="h-3 w-3" /> Recover preview</Button>}
         </div>
       )}

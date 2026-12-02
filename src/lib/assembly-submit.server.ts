@@ -1,6 +1,6 @@
 import { renderRequest, RENDER_ACTOR, RENDER_LIFETIME_MS, validRenderAssets, type HostedRenderRequest } from "@/lib/hosted-render";
 import type { Json } from "@/integrations/supabase/types";
-import { getRequest } from "@tanstack/react-start/server";
+import { RENDER_CALLBACK_URL } from "@/lib/render-complete";
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { Database } from '@/integrations/supabase/types';
 import type { z } from 'zod';
@@ -17,8 +17,7 @@ export const submitHostedRenderOperation = async ({ data, context }: { data: z.i
       if (existing.status === "failed" || existing.status === "cancelled") throw new Error(existing.error ?? "Hosted assembly stopped; saved inputs are safe.");
       return { id: existing.id, status: existing.status };
     }
-    const key = process.env["LOVABLE_API_KEY"], connection = process.env["APIFY_API_KEY"];
-    if (!key || !connection) throw new Error("Apify is not connected");
+    if (!process.env["LOVABLE_API_KEY"] || !process.env["APIFY_API_KEY"]) throw new Error("Apify is not connected");
     // Privileged writes are restricted to the video ownership just verified through RLS.
     const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
     const token = crypto.randomUUID() + crypto.randomUUID();
@@ -33,6 +32,14 @@ export const submitHostedRenderOperation = async ({ data, context }: { data: z.i
       if (claimed) return { id: claimed.id, status: claimed.status };
       throw new Error("Could not reserve hosted assembly");
     }
+    return startHostedRun(supabaseAdmin, job.id, token, tokenHash, manifest, paths, outputPath);
+  };
+type Admin = SupabaseClient<Database>;
+/** Signs the saved assets and starts one Apify assembly run for an already-claimed render job. */
+async function startHostedRun(supabaseAdmin: Admin, jobId: string, token: string, tokenHash: string, manifest: unknown, paths: string[], outputPath: string) {
+    const key = process.env["LOVABLE_API_KEY"], connection = process.env["APIFY_API_KEY"];
+    if (!key || !connection) throw new Error("Apify is not connected");
+    const job = { id: jobId };
     const update = async (status: string, detail: string) => {
       const { error: e } = await supabaseAdmin.rpc("apply_render_event", { job_id: job.id, job_token: tokenHash, next_status: status, video_patch: { hostedRender: { id: job.id, status }, status: status === "failed" ? "failed" : "running", stage: "render", progress: 72, detail, ...(status === "failed" ? { error: detail } : {}) }, saved_path: "" });
       if (e) throw new Error("Could not save hosted assembly state");
@@ -48,9 +55,8 @@ export const submitHostedRenderOperation = async ({ data, context }: { data: z.i
       }
       const { data: upload, error: uploadError } = await bucket.createSignedUploadUrl(outputPath, { upsert: true });
       if (uploadError || !upload) throw new Error("Could not prepare cloud video save");
-      const origin = new URL(getRequest().url).origin;
-      const base = origin.includes("localhost") || origin.includes("id-preview") ? "https://sooho.lovable.app" : origin;
-      const callbackUrl = `${base}/api/public/render-callback`;
+      // The Actor only accepts the lovable.app address; custom domains (sooha.io) are rejected at start.
+      const callbackUrl = RENDER_CALLBACK_URL;
       const response = await fetch(`https://connector-gateway.lovable.dev/apify/acts/${RENDER_ACTOR}/runs?memory=4096&timeout=1200`, {
         method: "POST", headers: { Authorization: `Bearer ${key}`, "X-Connection-Api-Key": connection, "Content-Type": "application/json" },
         body: JSON.stringify({ jobId: job.id, callbackToken: token, callbackUrl, uploadUrl: upload.signedUrl, manifest, signed }),
@@ -68,7 +74,27 @@ export const submitHostedRenderOperation = async ({ data, context }: { data: z.i
       await update("failed", message);
       throw new Error(message);
     }
-  };
+}
+
+/** Owner retry for an assembly whose Apify run ended without a video: same saved pictures and voice, new run and token, nothing regenerated. */
+export async function retryHostedRenderOperation({ videoId, context }: { videoId: string; context: { supabase: SupabaseClient<Database>; userId: string } }) {
+  const { data: job } = await context.supabase.from("render_jobs").select("id,status,manifest,output_path").eq("video_id", videoId).order("created_at", { ascending: false }).limit(1).maybeSingle();
+  if (!job) throw new Error("No assembly to retry");
+  if (job.status !== "failed") throw new Error("Only a stopped assembly can be retried");
+  const parsed = renderRequest.safeParse(job.manifest);
+  if (!parsed.success) throw new Error("This video uses a different renderer");
+  const data = parsed.data;
+  const paths = [...data.checkpoint.images, ...data.checkpoint.voice.map(v => v.path), ...data.clips.map(v => v.path)];
+  if (!validRenderAssets(context.userId, videoId, paths)) throw new Error("Invalid saved video assets");
+  const { supabaseAdmin } = await import("@/integrations/supabase/client.server");
+  const token = crypto.randomUUID() + crypto.randomUUID(), tokenHash = await hashToken(token);
+  const outputPath = `${context.userId}/${videoId}/generation-output/${crypto.randomUUID()}.webm`;
+  // Atomic claim: only a still-failed job flips back, so two clicks cannot start two runs.
+  const { data: claimed } = await supabaseAdmin.from("render_jobs").update({ status: "submitting", token_hash: tokenHash, run_id: null, error: null, output_path: outputPath, expires_at: new Date(Date.now() + RENDER_LIFETIME_MS).toISOString() }).eq("id", job.id).eq("user_id", context.userId).eq("status", "failed").select("id");
+  if (!claimed?.length) throw new Error("This assembly is already being retried");
+  return startHostedRun(supabaseAdmin, job.id, token, tokenHash, job.manifest, paths, outputPath);
+}
+
 export async function hashToken(token: string) {
   const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
   return Array.from(new Uint8Array(hash), b => b.toString(16).padStart(2, "0")).join("");
