@@ -645,7 +645,7 @@ async function prepareTimeline(actx, scenes, voice, o) {
   const payoffIdx = scenes.findIndex((s) => s.beat === "payoff");
   return { chunks, voiceGain, total, tl, shots, revealAt, payoffIdx };
 }
-function buildMix(actx, out, t0, scenes, T, sfx) {
+function buildMix(actx, out, t0, scenes, T, sfx, real = []) {
   const { chunks, voiceGain, total, tl, shots, revealAt, payoffIdx } = T;
   const master = actx.createDynamicsCompressor();
   master.threshold.value = -10;
@@ -692,17 +692,39 @@ function buildMix(actx, out, t0, scenes, T, sfx) {
       musicLp.frequency.exponentialRampToValueAtTime(350, t0 + revealAt - 0.1);
       musicLp.frequency.exponentialRampToValueAtTime(18000, t0 + revealAt + 0.6);
     }
+    const cued = new Set(real.map((r) => r.scene));
     scenes.forEach((sc, i) => {
       const at = t0 + tl[i].start;
       if (i > 0 && shots.some((s) => s.scene === i && s.punch))
         playSfx(actx, sfxBus, "whoosh", at - 0.12);
+      if (cued.has(i))
+        return;
       if (sc.sfx && sc.sfx !== "none")
         playSfx(actx, sfxBus, sc.sfx === "crash" ? "splash" : sc.sfx, at + 0.05);
       if (sc.sfx === "crash")
         playSfx(actx, sfxBus, "boom", at + 0.05);
     });
-    for (const cue of wordSoundCues(tl.flatMap((x) => x.words)))
-      playSfx(actx, wordSfx, cue.kind === "crash" ? "splash" : cue.kind, t0 + cue.at);
+    if (real.length) {
+      const realBus = actx.createGain();
+      realBus.gain.value = 0.55;
+      realBus.connect(master);
+      for (const r of real) {
+        const sc = tl[r.scene];
+        if (!sc)
+          continue;
+        const at = sc.words[r.word]?.t0 ?? sc.start;
+        const g = actx.createGain();
+        g.gain.value = r.gain;
+        g.connect(realBus);
+        const src = actx.createBufferSource();
+        src.buffer = r.buf;
+        src.connect(g);
+        src.start(t0 + Math.max(0, at - 0.03));
+      }
+    } else {
+      for (const cue of wordSoundCues(tl.flatMap((x) => x.words)))
+        playSfx(actx, wordSfx, cue.kind === "crash" ? "splash" : cue.kind, t0 + cue.at);
+    }
     if (payoffIdx >= 0) {
       const pa = t0 + tl[payoffIdx].start;
       playSfx(actx, sfxBus, "whoosh", pa - 0.5);
@@ -725,7 +747,10 @@ async function renderStillCuts(scenes, voice, o) {
   const probe = new OfflineAudioContext(1, 1, SR);
   const T = await prepareTimeline(probe, rs, voice, o);
   const off = new OfflineAudioContext(2, Math.ceil((T.total + 0.05) * SR), SR);
-  const { musicBus } = buildMix(off, off.destination, 0, rs, T, o.sfx);
+  const real = [];
+  for (const snd of o.sfx ? o.sounds ?? [] : [])
+    real.push({ scene: snd.scene, word: snd.word, gain: snd.gain, buf: await off.decodeAudioData(snd.audio.slice(0)) });
+  const { musicBus } = buildMix(off, off.destination, 0, rs, T, o.sfx, real);
   const stepLen = 60 / 128 / 2;
   if (o.sfx)
     for (let k = 0;k * stepLen < T.total - 1; k++)
